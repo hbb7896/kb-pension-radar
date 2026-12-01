@@ -3,721 +3,455 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0b0f19" />
+  <meta name="theme-color" content="#0b0e11" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="1R 트레이더" />
-  <title>1R 트레이더 | Tom Doub R-System</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-  <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css" />
+  <meta name="apple-mobile-web-app-title" content="KB연금ETF" />
+  <title>KB PENSION ETF PRO · 퇴직연금 284 정예 ETF 프로 차트 터미널</title>
+  <link rel="manifest" href="/manifest-kb.json" />
+  <link rel="icon" type="image/svg+xml" href="/kb-icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/kb-icon-192.png" />
+  <link rel="apple-touch-icon" href="/kb-icon-192.png" />
+  <link rel="stylesheet" href="/kb-etf.css?v=13" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand" style="display:flex; align-items:center; gap:14px;">
-        <img src="icon.svg" alt="1R System Icon" style="width:52px; height:52px; border-radius:12px; box-shadow:0 4px 14px rgba(245,158,11,0.25); flex-shrink:0;" />
-        <div>
-          <div class="brand-badge">USIC +1,038% SYSTEM · 모바일 웹앱(PWA)</div>
-          <h1>Tom Doub <span>1R-System Trader</span></h1>
-          <p class="subtitle">운과 감정을 배제한 철저한 수학적 리스크(R) 통제 및 매매 기록 시스템 (KRW / USD 연동)</p>
+  <!-- 1. 상단 타이틀 & 컨트롤 영역 -->
+  <section class="kb-top-banner">
+    <div class="kb-header-top">
+      <div class="kb-brand">
+        <div class="kb-logo-badge">KB</div>
+        <div class="kb-title-wrap">
+          <h1>
+            KB PENSION <span class="highlight">ETF PRO TERMINAL</span>
+            <small class="header-sub-count">퇴직연금 284종</small>
+          </h1>
         </div>
       </div>
 
-      <div class="account-summary-bar">
-        <button type="button" id="btnOpenMobileModal" class="acct-pill" style="cursor:pointer; border-color:#f59e0b; background:rgba(245,158,11,0.12); text-align:left;">
-          <span class="acct-label" style="color:#fde047;">📱 내 폰에서 접속 & 앱 설치</span>
-          <strong style="color:#f59e0b; font-size:14px;">QR코드 / 설치방법 보기</strong>
-          <small style="color:#cbd5e1;">크롬 홈 화면 추가 지원</small>
+      <div class="header-stats">
+        <button type="button" class="stat-Chip" id="btnToggleCandlePalette" title="캔들 색상 테마 전환 (글로벌 초록/빨강 ↔ 한국형 빨강/파랑)">
+          캔들: 초록/빨강
         </button>
-        <div class="acct-pill">
-          <span class="acct-label">🇰🇷 한국 계좌 원금</span>
-          <strong id="headerKrwAcct">₩10,000,000</strong>
-          <small id="headerKrw1R">1R = ₩100,000</small>
+        <button type="button" class="stat-Chip kb-accent" id="btnRealtimeRefresh" title="장중: 전일 확정 종가 유지 / 장마감 후: 당일 확정 종가 자동 동기화">
+          종가 시세 갱신
+        </button>
+        <button type="button" class="stat-Chip kb-weinstein-guide" id="btnOpenWeinsteinGuide">
+          4단계 분석 기준
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 슬림 고정 컨트롤 바 -->
+  <header class="kb-sticky-bar">
+    <div class="sticky-bar-inner">
+      <div class="compact-top-row">
+        <div class="search-box">
+          <input
+            type="text"
+            id="etfSearchInput"
+            placeholder="종목명 · 6자리 코드 검색 (예: S&P500, 나스닥, 30년국채, 배당다우)"
+          />
+          <button type="button" id="btnClearSearch" class="btn-clear-search" title="검색어 지우기">✕</button>
         </div>
-        <div class="acct-pill">
-          <span class="acct-label">🇺🇸 미국 계좌 원금</span>
-          <strong id="headerUsdAcct">$10,000</strong>
-          <small id="headerUsd1R">1R = $100.00</small>
+
+        <div class="btn-group kb-dedup" id="dedupModeGroup" title="중복 테마 제거 대표 대장주만 보기 vs 전체 284종 보기">
+          <button type="button" class="active" data-dedup="LEADER">대표 대장주 (<span id="cntLeaderMode">80</span>)</button>
+          <button type="button" data-dedup="ALL">전체 (<span id="cntAllMode">284</span>)</button>
         </div>
-        <div class="acct-pill highlight">
-          <span class="acct-label">누적 R 성적표</span>
-          <strong id="headerTotalR">+0.00R</strong>
-          <small id="headerExpectancy">기대값(Edge): 0.00R/회</small>
+
+        <div class="btn-group kb-tf" id="timeframeGroup" title="봉 주기 변경 (주봉: 12·20·30·40선 / 일봉: 21·50·150·200선)">
+          <button type="button" class="active" data-tf="week">주봉</button>
+          <button type="button" data-tf="day">일봉</button>
+          <button type="button" data-tf="month">월봉</button>
+        </div>
+
+        <div class="btn-group kb-years" id="periodYearsGroup" title="차트 조회 기간">
+          <button type="button" class="active" data-years="1">1Y</button>
+          <button type="button" data-years="2">2Y</button>
+          <button type="button" data-years="3">3Y</button>
+          <button type="button" data-years="4">ALL</button>
+        </div>
+
+        <div class="btn-group kb-past-nav" id="gridPastNavGroup" title="과거 차트 시점 이동">
+          <button type="button" id="btnGridPast" title="과거 시점으로 차트 이동 (3개월 전)">◀ 과거</button>
+          <button type="button" id="btnGridNow" class="active" title="최신(현재) 실시간 차트로 복귀">현재</button>
+          <button type="button" id="btnGridFuture" title="최근 시점으로 이동">최근 ▶</button>
+        </div>
+
+        <button type="button" id="btnToggleFilterDrawer" class="btn-filter-toggle">
+          필터 · 레이아웃 <span id="filterToggleArrow">▾</span>
+        </button>
+      </div>
+
+      <!-- 스탠 와인스타인(Stan Weinstein) 4단계 및 주간 신규 돌파/이탈 시그널 탭 -->
+      <div class="asset-tabs weinstein-tabs" id="weinsteinTabs">
+        <button type="button" class="stage-tab active" data-stage="ALL">
+          ALL 전체 <span class="cnt" id="cntStageAll">80</span>
+        </button>
+        <button type="button" class="stage-tab st-fresh-2a" data-stage="FRESH_2A" title="최근 1~3주 이내 30주 이평선 및 저항선을 막 돌파한 신규 2단계 초입 종목">
+          <span class="st-dot dot-fresh-2a"></span>신규 2A 돌파(금주) <span class="cnt" id="cntFresh2A">0</span>
+        </button>
+        <button type="button" class="stage-tab st-fresh-4" data-stage="FRESH_4" title="최근 1~3주 이내 30주 이평선을 막 하향 이탈한 매도/교체 경고 종목">
+          <span class="st-dot dot-fresh-4"></span>신규 4단계 이탈(경고) <span class="cnt" id="cntFresh4">0</span>
+        </button>
+        <button type="button" class="stage-tab st-2a" data-stage="STAGE_2A" title="저항선 돌파 + 거래량 급증 (매수 타점)">
+          <span class="st-dot dot-2a"></span>STAGE 2A · 돌파매수 <span class="cnt" id="cntStage2A">0</span>
+        </button>
+        <button type="button" class="stage-tab st-2b" data-stage="STAGE_2B" title="우상향 30주선 위 추세 순항 (보유)">
+          <span class="st-dot dot-2b"></span>STAGE 2B · 추세보유 <span class="cnt" id="cntStage2B">0</span>
+        </button>
+        <button type="button" class="stage-tab st-1" data-stage="STAGE_1" title="30주선 평탄화 + 박스권 바닥 다지기">
+          <span class="st-dot dot-1"></span>STAGE 1 · 바닥권 <span class="cnt" id="cntStage1">0</span>
+        </button>
+        <button type="button" class="stage-tab st-3" data-stage="STAGE_3" title="상승 둔화 + 30주선 수평화 (분할 익절)">
+          <span class="st-dot dot-3"></span>STAGE 3 · 고점주의 <span class="cnt" id="cntStage3">0</span>
+        </button>
+        <button type="button" class="stage-tab st-4" data-stage="STAGE_4" title="우하향 30주선 아래 하락 추세 (매수 금지)">
+          <span class="st-dot dot-4"></span>STAGE 4 · 하락회피 <span class="cnt" id="cntStage4">0</span>
+        </button>
+      </div>
+
+      <!-- 3. 접고 펼칠 수 있는 상세 필터 서랍 -->
+      <div id="filterDrawer" class="filter-drawer">
+        <div class="drawer-controls-row">
+          <div class="btn-group" id="chartStyleGroup" title="차트 표시 방식">
+            <button type="button" class="active" data-style="candle">캔들차트</button>
+            <button type="button" data-style="bar">OHLC 바</button>
+            <button type="button" data-style="area">라인영역</button>
+          </div>
+
+          <div class="btn-group" id="gridColsGroup" title="화면에 표시할 차트 배치">
+            <button type="button" class="active" data-cols="1">1x1 (한화면 1종목)</button>
+            <button type="button" data-cols="10">1열 스크롤</button>
+            <button type="button" data-cols="2">2열 그리드</button>
+            <button type="button" data-cols="4">4열 그리드</button>
+          </div>
+
+          <select id="sortSelect" class="sort-select" title="종목 정렬 기준">
+            <option value="weinstein">정렬: 와인스타인 2단계 돌파·상승 점수순</option>
+            <option value="mansfieldRS">정렬: 맨스필드 상대강도(RS) 높은순</option>
+            <option value="kbCore">정렬: 시가총액·거래대금 상위 핵심순</option>
+            <option value="ret3M">정렬: 3개월 수익률 높은순</option>
+            <option value="ret1Y">정렬: 1년 수익률 높은순</option>
+            <option value="ret1M">정렬: 1개월 수익률 높은순</option>
+            <option value="changePct">정렬: 당일 등락률 높은순</option>
+            <option value="divYield">정렬: 연 배당(분배)률 높은순</option>
+            <option value="feeAsc">정렬: 총보수(수수료) 낮은순</option>
+          </select>
+        </div>
+
+        <!-- 운용사별 칩 -->
+        <div class="chip-row" id="managerChipRow">
+          <span class="chip-row-label">운용사</span>
+        </div>
+
+        <!-- 카테고리 칩 -->
+        <div class="chip-row" id="categoryChipRow">
+          <span class="chip-row-label">섹터·테마</span>
+        </div>
+
+        <div style="text-align:center; padding-top:4px;">
+          <button type="button" id="btnCollapseDrawerBottom" class="btn-drawer-fold">
+            ▲ 필터 접기
+          </button>
         </div>
       </div>
     </div>
-
-    <nav class="tab-nav">
-      <button class="tab-btn active" data-tab="tab-calc">
-        <span class="step-num">1단계</span> R 포지션 사이징 계산기 (시세 연동)
-      </button>
-      <button class="tab-btn" data-tab="tab-journal">
-        <span class="step-num">성적표</span> R-단위 매매 일지 & 시스템 위반 진단
-      </button>
-      <button class="tab-btn" data-tab="tab-engine">
-        <span class="step-num">2단계</span> 3대 복리 엔진 (엣지·기회·회전율) 시뮬레이터
-      </button>
-      <button class="tab-btn" data-tab="tab-research">
-        <span class="step-num">3~4단계</span> 7단계 전략 검증 & 가짜 금(AI 과적합) 방지
-      </button>
-      <a href="/kb-etf.html" class="tab-btn" style="text-decoration:none; border-color:#ffbc00; background:rgba(255,188,0,0.14); color:#fde047; font-weight:800;">
-        <span class="step-num" style="background:#ffbc00; color:#111827;">KB연금</span> KB국민은행 퇴직연금 284 전종목 ETF 차트 센터 ↗
-      </a>
-    </nav>
   </header>
 
-  <main class="container">
-    <!-- ==================== TAB 1: 1단계 R 포지션 사이징 계산기 ==================== -->
-    <section id="tab-calc" class="tab-panel active">
-      <div class="grid-2col">
-        <!-- Left Column: 3-Minute Pre-Trade Calculator -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag">STEP 1 · 매수 전 3분 계산법</span>
-              <h2>‘돈(원·달러)’이 아니라 ‘R(Risk)’ 단위로 주문 수량 역산하기</h2>
-            </div>
-            <div class="market-toggle">
-              <button type="button" id="btnMarketKR" class="mkt-btn active" data-market="KR">🇰🇷 한국 주식 (KRW)</button>
-              <button type="button" id="btnMarketUS" class="mkt-btn" data-market="US">🇺🇸 미국 주식 (USD)</button>
-            </div>
-          </div>
-
-          <!-- Stock Quote Search Bar -->
-          <div class="quote-search-box">
-            <label for="symbolInput">종목 검색 / 시세·ATR 자동 불러오기</label>
-            <div class="search-row">
-              <input type="text" id="symbolInput" placeholder="종목명 또는 티커 입력 (예: 삼성전자, 005930, NVDA, TSLA)" value="005930" />
-              <button type="button" id="btnFetchQuote" class="btn-primary">시세·ATR 조회</button>
-            </div>
-            <div class="quick-tickers" id="quickTickers">
-              <!-- Populated by JS -->
-            </div>
-          </div>
-
-          <!-- Live Stock Info Banner -->
-          <div class="stock-banner" id="stockBanner">
-            <div class="stock-title">
-              <div>
-                <span class="stock-mkt-badge" id="bannerMarket">KR</span>
-                <strong id="bannerName">삼성전자</strong>
-                <span class="stock-code" id="bannerSymbol">(005930.KS)</span>
-              </div>
-              <span class="quote-source" id="bannerSource">시세 연동됨</span>
-            </div>
-            <div class="stock-metrics">
-              <div class="sm-item">
-                <span>현재가</span>
-                <strong id="bannerPrice">₩59,200</strong>
-              </div>
-              <div class="sm-item">
-                <span>14일 ATR(변동폭)</span>
-                <strong id="bannerAtr">₩1,350</strong>
-              </div>
-              <div class="sm-item">
-                <span>20일 최고 / 최저</span>
-                <strong id="banner20HL">₩61,500 / ₩56,800</strong>
-              </div>
-              <div class="sm-item">
-                <span>50일 이평선 / 거래량비</span>
-                <strong id="bannerMaVol">₩60,100 / 145%</strong>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step-by-Step Inputs -->
-          <div class="calc-steps">
-            <div class="step-block">
-              <div class="step-title">① 1R 금액 고정하기 (계좌의 1% 추천)</div>
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label id="lblAccountSize">계좌 원금 (KRW)</label>
-                  <input type="number" id="inputAccountSize" value="10000000" step="100000" />
-                </div>
-                <div class="form-group">
-                  <label>1회 허용 리스크 비율 (%)</label>
-                  <div class="input-with-presets">
-                    <input type="number" id="inputRiskPct" value="1.0" step="0.1" min="0.1" max="5.0" />
-                    <div class="mini-presets">
-                      <button type="button" class="preset-risk" data-val="0.5">0.5%</button>
-                      <button type="button" class="preset-risk active" data-val="1.0">1.0%</button>
-                      <button type="button" class="preset-risk" data-val="1.5">1.5%</button>
-                      <button type="button" class="preset-risk" data-val="2.0">2.0%</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group">
-                  <label>내가 정한 1R 위험 금액</label>
-                  <div class="readonly-val r-highlight" id="calcOneRDisplay">₩100,000</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="step-block">
-              <div class="step-title">② 차트에서 ‘논리적 손절가’ 먼저 정하기</div>
-              <div class="stop-preset-bar">
-                <span>논리적 손절가 빠른 설정:</span>
-                <button type="button" class="btn-chip" id="btnStopLowAtr">진입봉 저가 - 1 ATR (톰 돕 추천)</button>
-                <button type="button" class="btn-chip" id="btnStopPriceAtr">현재가 - 1.5 ATR</button>
-                <button type="button" class="btn-chip" id="btnStop20Low">최근 20일 지지선(저가)</button>
-                <button type="button" class="btn-chip" id="btnStop5Pct">-5% 고정</button>
-              </div>
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label id="lblEntryPrice">매수 예정가 (진입가)</label>
-                  <input type="number" id="inputEntryPrice" value="10000" step="any" />
-                </div>
-                <div class="form-group">
-                  <label id="lblStopPrice">논리적 손절가 (지지 이탈가)</label>
-                  <input type="number" id="inputStopPrice" value="9500" step="any" />
-                </div>
-                <div class="form-group">
-                  <label>1주당 손실 폭 (손절 폭 %)</label>
-                  <div class="readonly-val danger-text" id="calcRiskPerShare">₩500 (-5.00%)</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="step-block">
-              <div class="step-title">③ 목표가 및 셋업 메모 (손익비 R:R 점검)</div>
-              <div class="stop-preset-bar">
-                <span>목표가 빠른 설정:</span>
-                <button type="button" class="btn-chip" data-target-r="2">+2.0R 목표</button>
-                <button type="button" class="btn-chip active" data-target-r="3">+3.0R 목표 (정석)</button>
-                <button type="button" class="btn-chip" data-target-r="5">+5.0R 목표 (추세)</button>
-              </div>
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label id="lblTargetPrice">목표 매도가 (기대 수익 구간)</label>
-                  <input type="number" id="inputTargetPrice" value="11500" step="any" />
-                </div>
-                <div class="form-group">
-                  <label>진입 셋업 (기계적 규칙명)</label>
-                  <select id="inputSetupType">
-                    <option value="20일 신고가 돌파 + 거래량 200%">20일 신고가 돌파 + 거래량 200% (톰 돕 예시)</option>
-                    <option value="Two Tight Days (2일 타이트 캔들)">Two Tight Days (로스 하버 2일 타이트 캔들)</option>
-                    <option value="VCP 변동성 축소 돌파">VCP 변동성 축소 돌파 (마크 미너비니)</option>
-                    <option value="50일 이평선 지지 반등">50일 이동평균선 첫 지지 반등</option>
-                    <option value="전고점 박스권 돌파 (데이비드 라이언)">전고점 박스권 돌파 (데이비드 라이언)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Right Column: Reverse Formula Result + Mini Chart & R-Ladder -->
-        <div class="card result-card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag gold">역산 공식 결과</span>
-              <h2>매수할 주식 수량 & 리스크 검증</h2>
-            </div>
-          </div>
-
-          <div class="formula-banner">
-            <div class="formula-title">톰 돕의 포지션 역산 공식</div>
-            <div class="formula-math" id="formulaDisplay">
-              매수 수량 = 1R 금액 (₩100,000) ÷ 1주 손실폭 (₩500) = <strong>200주</strong>
-            </div>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-box primary-kpi">
-              <span class="kpi-label">주문해야 할 정확한 주식 수</span>
-              <div class="kpi-value" id="resShares">200주</div>
-              <span class="kpi-sub" id="resTotalCost">총 매수 금액: ₩2,000,000</span>
-            </div>
-
-            <div class="kpi-box">
-              <span class="kpi-label">계좌 대비 투입 비중</span>
-              <div class="kpi-value" id="resWeightPct">20.0%</div>
-              <span class="kpi-sub" id="resWeightWarning">손절폭 -5.0% → 적정 비중</span>
-            </div>
-
-            <div class="kpi-box danger-kpi">
-              <span class="kpi-label">계획대로 손절 시 손실 (-1.0R)</span>
-              <div class="kpi-value" id="resMaxLoss">-₩100,000</div>
-              <span class="kpi-sub" id="resLossPctOfAcct">계좌 전체의 -1.00%로 완벽 통제</span>
-            </div>
-
-            <div class="kpi-box success-kpi">
-              <span class="kpi-label">목표가 도달 시 기대수익</span>
-              <div class="kpi-value" id="resTargetProfit">+₩300,000 (+3.0R)</div>
-              <span class="kpi-sub" id="resRRRatio">손익비 1 : 3.0 (우수 셋업)</span>
-            </div>
-          </div>
-
-          <!-- Tom Doub Setup Rule Checker -->
-          <div class="rule-check-panel">
-            <h3>톰 돕식 기계적 진입 조건 자동 체크 <small>(현재 종목 시세 기준)</small></h3>
-            <div class="rule-check-grid" id="ruleCheckGrid">
-              <!-- Populated by JS -->
-            </div>
-          </div>
-
-          <!-- Interactive Price & R-Level Chart -->
-          <div class="chart-box">
-            <div class="chart-header">
-              <span>일봉 차트 & R-단위 가격 레벨 시각화 (진입가 / -1R 손절선 / +2R·+3R 목표선)</span>
-            </div>
-            <canvas id="priceChartCanvas" width="560" height="210"></canvas>
-          </div>
-
-          <!-- R-Price Ladder Table -->
-          <div class="r-ladder">
-            <div class="r-ladder-item loss-2r">
-              <span>-2.0R (손절 미루기 경고)</span>
-              <strong id="ladderMinus2R">₩9,000</strong>
-            </div>
-            <div class="r-ladder-item loss-1r">
-              <span>-1.0R (논리적 손절가)</span>
-              <strong id="ladderMinus1R">₩9,500</strong>
-            </div>
-            <div class="r-ladder-item entry-r">
-              <span>0.0R (매수 진입가)</span>
-              <strong id="ladderEntry">₩10,000</strong>
-            </div>
-            <div class="r-ladder-item win-2r">
-              <span>+2.0R (1차 익절 타점)</span>
-              <strong id="ladderPlus2R">₩11,000</strong>
-            </div>
-            <div class="r-ladder-item win-3r">
-              <span>+3.0R (목표 수익 타점)</span>
-              <strong id="ladderPlus3R">₩11,500</strong>
-            </div>
-          </div>
-
-          <div class="action-footer">
-            <button type="button" id="btnRegisterTrade" class="btn-gold-lg">
-              + 이 포지션을 R-매매 성적표에 기록하기
-            </button>
-          </div>
-        </div>
+  <main class="kb-container">
+    <!-- 1열 1행 (한 화면에 1개 종목만 크게 보기) 전용 종목 전환 컨트롤 바 -->
+    <div id="singleDeckBar" class="single-deck-bar">
+      <button type="button" id="btnSinglePrev" class="btn-single-nav">◀ 이전</button>
+      <div class="single-select-wrap">
+        <span id="singlePosBadge" class="single-pos-badge">1 / 1190</span>
+        <select id="singleSelectEtf" class="single-etf-select" title="종목 바로 선택"></select>
       </div>
-    </section>
+      <button type="button" id="btnSingleNext" class="btn-single-nav">다음 ▶</button>
+    </div>
 
-    <!-- ==================== TAB 2: R-단위 매매 일지 & 성적표 ==================== -->
-    <section id="tab-journal" class="tab-panel">
-      <div class="journal-top-metrics">
-        <div class="j-metric-card">
-          <span>총 기록 매매 수</span>
-          <strong id="jTotalTrades">0회</strong>
-          <small id="jWinRate">승률: 0.0%</small>
-        </div>
-        <div class="j-metric-card">
-          <span>평균 수익 R / 평균 손실 R</span>
-          <strong id="jAvgWinLoss">+0.00R / -0.00R</strong>
-          <small id="jPayoffRatio">손익비(Payoff): 0.00</small>
-        </div>
-        <div class="j-metric-card highlight">
-          <span>1회당 수학적 기대수익 (Edge)</span>
-          <strong id="jExpectancyR">+0.00R</strong>
-          <small id="jExpectancyStatus">양수(+)여야 복리 엔진 작동</small>
-        </div>
-        <div class="j-metric-card">
-          <span>평균 보유 기간 (자본 회전율)</span>
-          <strong id="jAvgHoldDays">0.0일</strong>
-          <small id="jRuleCompliance">원칙 준수율 (-1R 이내 손절): 100%</small>
-        </div>
-      </div>
+    <!-- Multi-Chart Wall Grid -->
+    <div id="etfChartGrid" class="etf-chart-grid cols-1"></div>
 
-      <div class="grid-journal">
-        <!-- Left: Add / Close Trade Form & Equity Curve in R -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag">R-MULTIPLE EQUITY CURVE</span>
-              <h2>누적 R 수익 곡선 & 매매 성적표 기록</h2>
-            </div>
-          </div>
-          <canvas id="rCurveCanvas" width="520" height="220"></canvas>
+    <!-- Load More / Show All Bar -->
+    <div id="loadMoreWrap" style="text-align:center; margin-top:24px; display:none;">
+      <button type="button" id="btnShowAllEtfs" class="btn-kb-primary" style="padding:12px 28px; font-size:14px;">
+        나머지 ETF 차트 모두 펼치기 (전체 보기)
+      </button>
+    </div>
 
-          <form id="tradeForm" class="trade-form">
-            <h3>매매 결과 R-단위 기록 / 청산 입력</h3>
-            <div class="form-row-3">
-              <div class="form-group">
-                <label>시장</label>
-                <select id="tMarket">
-                  <option value="KR">🇰🇷 한국 (KRW)</option>
-                  <option value="US">🇺🇸 미국 (USD)</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>종목명 (티커)</label>
-                <input type="text" id="tName" placeholder="예: 삼성전자 / NVDA" required />
-              </div>
-              <div class="form-group">
-                <label>매수일</label>
-                <input type="date" id="tDate" required />
-              </div>
-            </div>
-
-            <div class="form-row-4">
-              <div class="form-group">
-                <label>1R 허용 위험액</label>
-                <input type="number" id="tOneR" value="100000" step="any" required />
-              </div>
-              <div class="form-group">
-                <label>매수가</label>
-                <input type="number" id="tEntry" value="10000" step="any" required />
-              </div>
-              <div class="form-group">
-                <label>계획 손절가 (-1R)</label>
-                <input type="number" id="tStop" value="9500" step="any" required />
-              </div>
-              <div class="form-group">
-                <label>실제 매도가 (청산가)</label>
-                <input type="number" id="tExit" value="11500" step="any" required />
-              </div>
-            </div>
-
-            <div class="form-row-3">
-              <div class="form-group">
-                <label>보유 일수 (회전율 체크)</label>
-                <input type="number" id="tHoldDays" value="3" min="1" max="365" required />
-              </div>
-              <div class="form-group">
-                <label>진입 셋업</label>
-                <input type="text" id="tSetup" value="20일 신고가 돌파 + 거래량 200%" />
-              </div>
-              <div class="form-group">
-                <label>예상 기록 성적 (R)</label>
-                <div class="readonly-val" id="tPreviewR">+3.00R (우수 매매)</div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>매매 복기 메모 (원칙 준수 여부 / 슬리피지 기록)</label>
-              <input type="text" id="tNotes" placeholder="예: 계획대로 손절선 이탈 시 즉시 매도 (-1.0R 원칙 준수)" />
-            </div>
-
-            <button type="submit" class="btn-primary full-width">R 성적표에 매매 기록 저장</button>
-          </form>
-        </div>
-
-        <!-- Right: R-Scorecard Table & Diagnostics -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag">DIAGNOSTIC LOG</span>
-              <h2>매매 후 R-단위 성적표 & 시스템 위반 자동 진단</h2>
-            </div>
-          </div>
-
-          <div class="diagnostic-guide">
-            <div class="diag-chip good"><strong>-1.0R 손절:</strong> 원칙을 완벽히 지킨 좋은 매매</div>
-            <div class="diag-chip bad"><strong>-1.2R 이하 손실:</strong> 손절 미룸·시스템 위반 또는 갭하락 경고</div>
-            <div class="diag-chip great"><strong>+2.0R 이상:</strong> 내가 건 위험의 2~5배를 번 엣지 매매</div>
-          </div>
-
-          <div class="table-wrap">
-            <table class="r-table">
-              <thead>
-                <tr>
-                  <th>일자/보유</th>
-                  <th>종목 / 셋업</th>
-                  <th>진입 / 손절 / 청산</th>
-                  <th>1R 위험액</th>
-                  <th>R 성적표</th>
-                  <th>톰 돕 시스템 판정</th>
-                  <th>삭제</th>
-                </tr>
-              </thead>
-              <tbody id="tradesTableBody">
-                <!-- Populated by JS -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== TAB 3: 2단계 3대 복리 엔진 시뮬레이터 ==================== -->
-    <section id="tab-engine" class="tab-panel">
-      <div class="grid-2col">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag">STEP 2 · 3대 복리 엔진 가동법</span>
-              <h2>40% 수익률을 400%로 바꾸는 ‘엣지 · 기회 · 회전율’ 시뮬레이터</h2>
-            </div>
-          </div>
-
-          <p class="section-desc">
-            톰 돕은 선물·옵션 레버리지나 ‘몰빵’ 없이도 단 1% 리스크(1R)만으로 연 수백 %를 달성했습니다.
-            핵심은 <strong>① 엣지(1회당 +기대값)</strong> × <strong>② 기회(시장 전체 스캔)</strong> × <strong>③ 회전율(자금이 묶이지 않고 빠르게 순환)</strong>을 동시에 돌리는 것입니다.
-          </p>
-
-          <div class="engine-controls">
-            <div class="slider-group">
-              <div class="slider-header">
-                <label>① 승률 (Win Rate)</label>
-                <strong id="simWinRateVal">45%</strong>
-              </div>
-              <input type="range" id="simWinRate" min="25" max="75" step="1" value="45" />
-              <small>승률이 40~50%여도 손익비가 좋으면 강력한 플러스(+) 엣지가 발생합니다.</small>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-header">
-                <label>① 평균 수익 R 배수 (손실은 -1.0R 고정)</label>
-                <strong id="simAvgWinRVal">+2.5R</strong>
-              </div>
-              <input type="range" id="simAvgWinR" min="1.2" max="5.0" step="0.1" value="2.5" />
-              <small>수익은 +2R~+5R 이상 내고 손실은 -1R로 칼같이 자릅니다.</small>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-header">
-                <label>1회 매매당 리스크 비율 (1R = 계좌의 %)</label>
-                <strong id="simRiskPctVal">1.0%</strong>
-              </div>
-              <input type="range" id="simRiskPct" min="0.5" max="2.5" step="0.25" value="1.0" />
-              <small>단일 거래 리스크는 1% 내외로 극도로 안전하게 유지합니다.</small>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-header">
-                <label>② & ③ 연간 매매 회전 횟수 (기회 × 회전율)</label>
-                <strong id="simTradesPerYearVal">220회 / 년</strong>
-              </div>
-              <input type="range" id="simTradesPerYear" min="20" max="350" step="10" value="220" />
-              <small>아는 종목 3개만 보며 연 20번 매매할 때 vs 시장 전체를 감시해 연 220번 회전시킬 때의 차이</small>
-            </div>
-
-            <div class="btn-row">
-              <button type="button" id="btnLoadMyStatsToSim" class="btn-secondary">내 매매 성적표 데이터로 시뮬레이션 적용</button>
-            </div>
-          </div>
-
-          <div class="engine-comparison-cards">
-            <div class="comp-card dull">
-              <span>느린 회전 (연 25회 매매 · 대형주 소수만 매매)</span>
-              <strong id="simLowTurnoverReturn">+14.8%</strong>
-              <small id="simLowTurnoverFinal">1,000만 원 → 1,148만 원</small>
-            </div>
-            <div class="comp-card explosive">
-              <span>톰 돕식 고속 회전 (설정한 연간 회전수 적용)</span>
-              <strong id="simHighTurnoverReturn">+235.4%</strong>
-              <small id="simHighTurnoverFinal">1,000만 원 → 3,354만 원</small>
-            </div>
-          </div>
-
-          <canvas id="compoundChartCanvas" width="540" height="220"></canvas>
-        </div>
-
-        <!-- Right: Opportunity Scanner (Stock Filter for KR/US) -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag gold">ENGINE 2 · 기회(Opportunity) 포착 스캐너</span>
-              <h2>시장 전체 조건검색 타점 모니터 (KR / US 주요 종목)</h2>
-            </div>
-          </div>
-          <p class="section-desc">
-            아는 종목 몇 개에 돈이 묶여 있지 않도록, <strong>50일 이평선 위 + 20일 신고가 근접 + 거래량 급증</strong> 조건을 만족하는 한·미 종목을 스캔하고 클릭 한 번으로 1단계 R 계산기에 불러옵니다.
-          </p>
-
-          <div class="scanner-filters">
-            <button type="button" class="scan-filter-btn active" data-filter="ALL">전체 감시 종목</button>
-            <button type="button" class="scan-filter-btn" data-filter="BREAKOUT">🔥 톰 돕 돌파 타점 (50일선 위 & 거래량 150%↑)</button>
-            <button type="button" class="scan-filter-btn" data-filter="KR">🇰🇷 한국 주식</button>
-            <button type="button" class="scan-filter-btn" data-filter="US">🇺🇸 미국 주식</button>
-          </div>
-
-          <div class="table-wrap">
-            <table class="r-table scanner-table">
-              <thead>
-                <tr>
-                  <th>종목명</th>
-                  <th>현재가</th>
-                  <th>50일선 대비</th>
-                  <th>20일 고가 근접도</th>
-                  <th>거래량비(20일)</th>
-                  <th>권장 1R 손절폭(ATR)</th>
-                  <th>즉시 계산</th>
-                </tr>
-              </thead>
-              <tbody id="scannerTableBody">
-                <!-- Populated by JS -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== TAB 4: 3~4단계 전략 연구 & 가짜 금 방지 ==================== -->
-    <section id="tab-research" class="tab-panel">
-      <div class="grid-2col">
-        <!-- Step 3: 7-Step Research Process Builder -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag">STEP 3 · 7단계 연구 순서</span>
-              <h2>내 매매 아이디어를 기계적 규칙으로 바꾸는 검증 체크리스트</h2>
-            </div>
-          </div>
-
-          <div class="rule-converter-box">
-            <div class="bad-rule">
-              <span>❌ 초보자의 애매한 생각</span>
-              <p>"거래량이 많이 터지며 전고점을 돌파할 때 산다."</p>
-            </div>
-            <div class="good-rule">
-              <span>✅ 톰 돕식 기계적 숫자화</span>
-              <p>"주가가 <strong>50일 이평선 위</strong>에 있고, 오늘 종가가 <strong>최근 20일 최고가 돌파</strong>, 오늘 거래량이 <strong>20일 평균의 200% 이상</strong>일 때 매수. 손절가는 <strong>진입봉 저가 - 1 ATR</strong>."</p>
-            </div>
-          </div>
-
-          <div class="checklist-steps" id="researchChecklist">
-            <label class="check-item">
-              <input type="checkbox" checked />
-              <div>
-                <strong>1. 아이디어 (기계적 숫자화)</strong>
-                <p>모든 진입·손절·청산 조건에서 '많이', '강하게' 같은 형용사를 제거하고 100% 숫자로 정의했는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>2. 장기 백테스트 (최소 6~10년)</strong>
-                <p>최근 몇 개월 강세장이 아닌 상승장·하락장·횡보장이 모두 포함된 6~10년 이상의 데이터를 테스트했는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>3. 다듬기 (약점 구간 5분위/10분위 분해)</strong>
-                <p>성과를 5분위/10분위로 쪼개어 어느 시장 환경(예: 지수가 200일선 아래일 때)에서 손실이 집중되는지 파악했는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>4. 미사용 데이터 검증 (Out-of-Sample 딱 1회 적용)</strong>
-                <p>처음부터 아예 빼두었던 최근 1~2년 치 데이터에 완성된 규칙을 딱 한 번만 돌려보고, 무너지면 미련 없이 폐기했는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>5. 차트 눈으로 직접 확인 (Visual Check)</strong>
-                <p>통계 숫자만 믿지 않고 실제 차트 위 매수·매도 타점을 눈으로 하나씩 따라가며 체결 가능성과 룩어헤드 오류를 확인했는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>6. 확장 (기회와 회전율 늘리기)</strong>
-                <p>우위(Edge)가 검증된 규칙을 적용할 종목군(KR/US)이나 시간 프레임(일봉·60분봉)을 넓혔는가?</p>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" />
-              <div>
-                <strong>7. 깊게 파고들기 (Mastery)</strong>
-                <p>이 모든 과정을 통과한 1개의 진짜 셋업을 최소 몇 주~몇 달간 흔들림 없이 마스터하고 있는가?</p>
-              </div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Step 4: Fool's Gold Prevention & Data Budget Planner + Backtrader Code Generator -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <span class="badge-tag gold">STEP 4 · ‘가짜 금(Fool's Gold)’ 방지기</span>
-              <h2>데이터 3등분 예산 배분 & 검증된 엔진(Backtrader) 코드 생성기</h2>
-            </div>
-          </div>
-
-          <div class="data-budget-box">
-            <h3>1. 데이터를 ‘예산’처럼 3등분 해두기 (자기기만 방지)</h3>
-            <div class="form-row-2">
-              <div class="form-group">
-                <label>백테스트 시작 연도</label>
-                <input type="number" id="budgetStartYear" value="2016" min="2000" max="2024" />
-              </div>
-              <div class="form-group">
-                <label>백테스트 종료 연도</label>
-                <input type="number" id="budgetEndYear" value="2026" min="2010" max="2030" />
-              </div>
-            </div>
-            <div class="budget-bar" id="budgetBar">
-              <div class="b-seg seg-explore" id="segExplore">① 탐색용 (50%)<br><strong>2016 ~ 2020</strong></div>
-              <div class="b-seg seg-refine" id="segRefine">② 다듬기용 (30%)<br><strong>2021 ~ 2023</strong></div>
-              <div class="b-seg seg-lock" id="segLock">🔒 ③ 최종 확인용 (20% 금고)<br><strong>2024 ~ 2026 (열람 금지)</strong></div>
-            </div>
-            <small class="budget-warn">⚠️ ③번 데이터는 전략이 완전히 확정될 때까지 절대 열어보지 않으며, 단 1회만 테스트합니다.</small>
-          </div>
-
-          <div class="backtrader-gen-box">
-            <h3>2. 검증된 오픈소스 백테스트 엔진(Backtrader) 템플릿 생성</h3>
-            <p class="section-desc">
-              AI에게 백테스트 계산기를 직접 짜게 하면 룩어헤드 편향(미래 데이터 참조) 오류가 발생합니다. 아래에서 숫자 조건을 설정하면 <strong>검증된 오픈소스 엔진인 Python Backtrader + R-사이징 규격 코드</strong>를 자동 생성합니다.
-            </p>
-            <div class="form-row-3">
-              <div class="form-group">
-                <label>이평선 필터 (일)</label>
-                <input type="number" id="btMaPeriod" value="50" />
-              </div>
-              <div class="form-group">
-                <label>신고가 돌파 기간 (일)</label>
-                <input type="number" id="btBreakoutPeriod" value="20" />
-              </div>
-              <div class="form-group">
-                <label>거래량 급증 배수 (%)</label>
-                <input type="number" id="btVolMult" value="200" />
-              </div>
-            </div>
-            <pre class="code-preview" id="btCodeOutput"></pre>
-            <button type="button" id="btnCopyBtCode" class="btn-secondary full-width">Backtrader 검증 코드 복사하기</button>
-          </div>
-        </div>
-      </div>
-    </section>
+    <!-- Hidden stat holders for compatibility -->
+    <div style="display:none;">
+      <span id="filteredCountText">284</span>
+      <span id="activeFilterBadges"></span>
+      <span id="syncBadgeText"></span>
+      <div id="maLegendBar"></div>
+      <span id="statTotalCount">284종</span>
+      <span id="statSafeCount">73종</span>
+      <span id="statRiskCount">211종</span>
+      <span id="cntAll">284</span>
+      <span id="cntCore">116</span>
+      <span id="cntSafe">73</span>
+      <span id="cntRisk">211</span>
+      <span id="cntSaved">0</span>
+      <span id="statCompareCount">0</span>
+    </div>
   </main>
 
-  <!-- Mobile Connect & PWA Install Guide Modal -->
-  <div id="mobileConnectModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:200; align-items:center; justify-content:center; padding:16px;">
-    <div style="background:#131a2a; border:1px solid #f59e0b; border-radius:16px; max-width:480px; width:100%; padding:22px; color:#f1f5f9;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <img src="icon.svg" alt="Icon" style="width:40px; height:40px; border-radius:10px;" />
-          <div>
-            <strong style="font-size:16px; color:#fde047;">📱 스마트폰 접속 & 앱 설치 안내</strong>
-            <div style="font-size:12px; color:#94a3b8;">새로운 골드 'R' 차트 아이콘이 홈 화면에 설치됩니다</div>
-          </div>
-        </div>
-        <button type="button" id="btnCloseMobileModal" style="background:transparent; border:none; color:#94a3b8; font-size:20px; cursor:pointer;">✕</button>
-      </div>
-
-      <div style="background:#0b0f19; border:1px solid #28344f; border-radius:10px; padding:14px; margin-bottom:14px;">
-        <div style="font-size:12px; color:#94a3b8; margin-bottom:4px;">언제 어디서나 스마트폰 크롬 주소창에 입력:</div>
-        <div id="mobileUrlDisplay" style="font-size:18px; font-weight:800; color:#38bdf8; word-break:break-all;">https://tom-doub-r.web.app</div>
-      </div>
-
-      <div style="font-size:13px; line-height:1.6; color:#cbd5e1; margin-bottom:16px;">
-        <strong>[안드로이드 크롬(Chrome)에서 앱으로 설치하는 법]</strong><br/>
-        1. 스마트폰 크롬에서 위 주소로 접속합니다.<br/>
-        2. 하단의 <strong>[📲 크롬 홈 화면에 앱 설치하기]</strong> 버튼을 누르거나, 우측 상단 메뉴(⋮) → <strong>[앱 설치]</strong> 또는 <strong>[홈 화면에 추가]</strong>를 누릅니다.<br/>
-        3. 바탕화면에 황금빛 <strong>‘1R 트레이더’</strong> 전용 아이콘이 생성됩니다!<br/><br/>
-        <strong>[아이폰(Safari/Chrome)에서 설치하는 법]</strong><br/>
-        하단 공유 버튼(⬆️) → <strong>[홈 화면에 추가]</strong>를 누르면 전용 아이콘으로 설치됩니다.
-      </div>
-
-      <button type="button" id="btnTriggerInstallPrompt" class="btn-gold-lg" style="margin-bottom:8px;">
-        📲 지금 이 기기에 웹앱 바로 설치하기
+  <!-- Floating Comparison & 70:30 Portfolio Bar -->
+  <div id="floatingDock" class="floating-dock" style="display:none;">
+    <div style="font-size:12.5px; font-weight:800; color:#ffbc00;">
+      📌 비교함 (<span id="dockCount">0</span>종)
+    </div>
+    <div class="dock-items" id="dockItems"></div>
+    <div style="display:flex; gap:6px;">
+      <button type="button" id="btnDockCompare" class="btn-kb-primary" style="padding:6px 12px; font-size:12px;">
+        📈 비교 &amp; 70:30 점검
+      </button>
+      <button type="button" id="btnDockClear" class="btn-card-act" style="padding:6px 9px;">
+        비우기
       </button>
     </div>
   </div>
 
-  <div id="toast" class="toast">저장되었습니다.</div>
-  <script src="app.js"></script>
+  <!-- ==================== MODAL 1: 상세 캔들 차트 & 기술적 분석 모달 ==================== -->
+  <div id="detailModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;" id="modalBadges"></div>
+          <h2 id="modalEtfTitle" style="font-size:19px; font-weight:800;">RISE 미국S&amp;P500 (379780)</h2>
+          <p id="modalEtfDesc" style="font-size:12.5px; color:#94a3b8; margin-top:4px;"></p>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div class="btn-group kb-tf" id="modalTfGroup">
+            <button type="button" class="active" data-tf="week">주봉</button>
+            <button type="button" data-tf="day">일봉</button>
+            <button type="button" data-tf="month">월봉</button>
+          </div>
+          <div class="btn-group kb-years" id="modalYearsGroup">
+            <button type="button" class="active" data-years="1">1년</button>
+            <button type="button" data-years="2">2년</button>
+            <button type="button" data-years="3">3년</button>
+            <button type="button" data-years="4">전체</button>
+          </div>
+          <button type="button" id="btnCloseDetailModal" class="btn-modal-close">✕</button>
+        </div>
+      </div>
+
+      <!-- Crosshair Hover Readout Bar -->
+      <div id="modalHoverReadout" style="background:#0c1220; border:1px solid #26334d; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:12px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <span id="hoverOhlcText">차트 위를 터치·드래그하거나 마우스 휠을 굴리면 과거 차트 시점 이동 및 일자별 시세가 표시됩니다.</span>
+        <span id="modalMaLegend" style="color:#cbd5e1; font-weight:700;">
+          종가 단순 <b style="color:#d946ef;">12</b> <b style="color:#0284c7;">20</b> <b style="color:#eab308;">30</b> <b style="color:#6366f1;">40</b> · 거래량 단순 <b style="color:#14b8a6;">10</b>
+        </span>
+      </div>
+
+      <!-- Large Interactive Canvas -->
+      <div class="detail-chart-box">
+        <canvas id="detailChartCanvas" class="detail-chart-canvas"></canvas>
+      </div>
+
+      <!-- Past Chart Scroll / Time-Machine Navigation Bar -->
+      <div id="modalPastNavBar" class="modal-past-nav-bar">
+        <div class="past-nav-btns">
+          <button type="button" class="btn-card-act" id="btnModalOldest" title="가장 오래된 과거 차트 끝으로 이동">⏮ 맨과거</button>
+          <button type="button" class="btn-card-act" id="btnModalBack1Y" title="1년 전 과거 차트로 이동">◀ 1년전</button>
+          <button type="button" class="btn-card-act" id="btnModalBack3M" title="3개월 전 과거 차트로 이동">◀ 3개월전</button>
+        </div>
+        <div class="past-slider-wrap">
+          <span class="past-slider-lbl">과거</span>
+          <input type="range" id="modalPastSlider" min="0" max="100" value="100" step="1" title="슬라이더를 좌우로 움직여 과거 차트를 확인하세요" />
+          <span class="past-slider-lbl">현재</span>
+        </div>
+        <div class="past-nav-btns">
+          <button type="button" class="btn-card-act" id="btnModalFwd3M" title="3개월 최근으로 이동">3개월후 ▶</button>
+          <button type="button" class="btn-kb-primary" id="btnModalLatest" style="padding:4px 10px; font-size:11.5px;" title="최신 실시간 차트로 복귀">최신(실시간) ⏭</button>
+        </div>
+        <span id="modalWindowDateRange" class="past-date-range">최신 실시간 구간</span>
+      </div>
+
+      <!-- Stan Weinstein 4-Stage Precision Diagnosis Box -->
+      <div id="modalWeinsteinBox" class="weinstein-diag-box"></div>
+
+      <!-- 동일 테마 내 경쟁 운용사 최저 보수 & 배당률 자동 비교표 -->
+      <div id="modalClusterCompareBox" class="peer-compare-box"></div>
+
+      <!-- Detail Key Metrics -->
+      <div class="detail-stats-grid" id="modalStatsGrid"></div>
+
+      <!-- External Links & KB Pension Trading Tip -->
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:#0c1220; border:1px solid #26334d; border-radius:10px; padding:12px 14px;">
+        <div style="font-size:12px; color:#cbd5e1;">
+          <strong style="color:#ffbc00;">💡 KB스타뱅킹 매매:</strong>
+          <span>퇴직연금 &gt; ETF매매에서 종목코드 <b id="modalCodeTip" style="color:#38bdf8;">379780</b> 검색</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btnModalToggleCompare" class="btn-kb-primary">
+            + 비교/포트폴리오 추가
+          </button>
+          <a id="linkNaverFinance" href="#" target="_blank" rel="noopener" class="btn-link-home">
+            🟢 네이버 금융 ↗
+          </a>
+          <a id="linkDaumFinance" href="#" target="_blank" rel="noopener" class="btn-link-home">
+            🔵 다음 금융 ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: 다중 종목 수익률 비교 차트 & 70:30 퇴직연금 시뮬레이터 ==================== -->
+  <div id="compareModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <span class="asset-badge SAFE" style="margin-bottom:6px; display:inline-block;">KB 퇴직연금(DC/IRP) 멀티 비교 &amp; 70:30 비중 시뮬레이터</span>
+          <h2 style="font-size:19px; font-weight:800;">선택한 ETF 누적 수익률(%) 비교 차트 &amp; 안전자산 30% 점검</h2>
+        </div>
+        <button type="button" id="btnCloseCompareModal" class="btn-modal-close">✕</button>
+      </div>
+
+      <!-- Normalized Return Overlay Chart -->
+      <div class="detail-chart-box" style="height:290px;">
+        <canvas id="compareChartCanvas" class="detail-chart-canvas"></canvas>
+      </div>
+
+      <!-- 70:30 Pension Asset Allocation Rule Checker -->
+      <div class="pension-sim-box">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h3 style="font-size:14.5px; font-weight:800; color:#f8fafc;">
+              ⚖️ 퇴직연금 위험자산 70% 한도 &amp; 안전자산 30% 의무 비중 시뮬레이터
+            </h3>
+            <p id="pensionRuleVerdict" style="font-size:12.5px; color:#cbd5e1; margin-top:3px;"></p>
+          </div>
+          <div style="display:flex; gap:12px; font-size:12.5px; font-weight:700;">
+            <span style="color:#fb923c;">🟠 위험자산: <b id="simRiskPct">0%</b></span>
+            <span style="color:#34d399;">🟢 안전자산: <b id="simSafePct">0%</b></span>
+          </div>
+        </div>
+
+        <div class="ratio-bar-track">
+          <div id="simRiskBar" class="ratio-fill-risk" style="width:70%;">위험자산 70%</div>
+          <div id="simSafeBar" class="ratio-fill-safe" style="width:30%;">안전자산 30%</div>
+        </div>
+
+        <div id="compareTableWrap" style="margin-top:14px; overflow-x:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: 모바일(폰) 접속 QR코드 & PWA 앱 설치 ==================== -->
+  <div id="mobileQrModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-header">
+        <div>
+          <span class="mgr-badge mgr-RISE" style="margin-bottom:6px; display:inline-block;">모바일 웹앱(PWA) · Firebase 호스팅</span>
+          <h2 style="font-size:19px; font-weight:800;">📱 스마트폰에서 바로 접속 &amp; 앱 설치하기</h2>
+        </div>
+        <button type="button" id="btnCloseMobileQrModal" class="btn-modal-close">✕</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px; align-items:center; background:#0c1220; border:1px solid #26334d; border-radius:12px; padding:16px;">
+        <div style="text-align:center;">
+          <div style="background:#fff; padding:12px; border-radius:12px; display:inline-block;">
+            <img id="qrCodeImg" alt="모바일 접속 QR코드" style="width:170px; height:170px; display:block;" />
+          </div>
+          <p style="font-size:12px; color:#fde047; font-weight:700; margin-top:8px;">📷 폰 카메라로 스캔하세요</p>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div>
+            <span style="font-size:11.5px; color:#94a3b8; font-weight:700;">현재 모바일 접속 주소 (URL)</span>
+            <div style="display:flex; gap:6px; margin-top:4px;">
+              <input type="text" id="mobileAccessUrlInput" readonly
+                style="flex:1; background:#090d16; border:1px solid #334155; color:#38bdf8; padding:8px 10px; border-radius:8px; font-size:12px; font-family:monospace;" />
+              <button type="button" id="btnCopyMobileUrl" class="btn-kb-primary" style="padding:8px 12px; font-size:12px;">복사</button>
+            </div>
+          </div>
+
+          <button type="button" id="btnPwaInstallPrompt" class="btn-kb-primary" style="width:100%; padding:10px; display:none;">
+            📲 지금 이 기기에 앱으로 바로 설치하기
+          </button>
+
+          <div style="background:#111827; border:1px solid #26334d; border-radius:8px; padding:10px 12px; font-size:12px; color:#cbd5e1; line-height:1.55;">
+            <b style="color:#ffbc00;">📌 폰 홈 화면에 앱으로 추가하는 법:</b><br />
+            • <b>아이폰(Safari):</b> 하단 <kbd>공유(↑)</kbd> ➔ <b>[홈 화면에 추가]</b><br />
+            • <b>갤럭시(Chrome):</b> 상단 <kbd>⋮ 메뉴</kbd> ➔ <b>[앱 설치]</b> 또는 <b>[홈 화면에 추가]</b>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: 스탠 와인스타인 4단계 분석법 & 퇴직연금 실전 가이드 ==================== -->
+  <div id="weinsteinGuideModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:780px;">
+      <div class="modal-header">
+        <div>
+          <span class="mgr-badge mgr-RISE" style="margin-bottom:6px; display:inline-block;">Stan Weinstein Stage Analysis · 퇴직연금 ETF 실전 매뉴얼</span>
+          <h2 style="font-size:19px; font-weight:800;">📘 스탠 와인스타인의 4단계 차트 분석법 &amp; 연금 리밸런싱 전략</h2>
+        </div>
+        <button type="button" id="btnCloseWeinsteinGuide" class="btn-modal-close">✕</button>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:12px; font-size:13px; color:#cbd5e1; line-height:1.6;">
+        <div style="background:#0c1220; border:1px solid #26334d; border-radius:10px; padding:12px 14px;">
+          <strong style="color:#ffbc00; font-size:14px;">🎯 핵심 기준: 30주 이동평균선(MA30)의 방향 + 박스권 돌파 + 거래량 + 상대강도(RS)</strong>
+          <p style="margin-top:4px; color:#94a3b8;">
+            전설적 트레이더 스탠 와인스타인(Stan Weinstein)은 모든 주가와 ETF가 반드시 <b>① 1단계(바닥) ➔ ② 2단계(상승) ➔ ③ 3단계(천장) ➔ ④ 4단계(하락)</b>의 4계절 사이클을 순환한다고 정의했습니다. 퇴직연금(DC/IRP) 계좌에서는 <b>오직 2단계(특히 2A 돌파 초입) ETF에만 위험자산 70% 한도를 집중</b>하고, 3·4단계 진입 시 안전자산(파킹형/채권형)으로 교체하는 것이 핵심입니다.
+          </p>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;">
+          <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.45); border-radius:10px; padding:12px;">
+            <div style="font-weight:800; color:#34d399; font-size:14px; margin-bottom:4px;">🚀 2단계 초입 (Stage 2A · 최우선 매수)</div>
+            <p style="font-size:12px;">
+              • <b>차트 특징:</b> 수평이던 30주 이평선이 우상향으로 꺾이며, 주가가 박스권 상단 저항선을 <b>평소 1.5~2배 이상 거래량</b>과 함께 돌파<br/>
+              • <b>연금 전략:</b> <b>핵심 매수 급소!</b> 돌파 시점 절반 매수 + 첫 눌림목에 나머지 매수 (상대강도 RS &gt; 0 필수)
+            </p>
+          </div>
+
+          <div style="background:rgba(59,130,246,0.1); border:1px solid rgba(59,130,246,0.4); border-radius:10px; padding:12px;">
+            <div style="font-weight:800; color:#60a5fa; font-size:14px; margin-bottom:4px;">📈 2단계 상승 (Stage 2B · 추세 보유)</div>
+            <p style="font-size:12px;">
+              • <b>차트 특징:</b> 주가가 우상향하는 30주 이평선 위에서 고점·저점을 높이며 계단식 순항<br/>
+              • <b>연금 전략:</b> <b>흔들리지 말고 끝까지 보유!</b> 30주선 부근 건전한 눌림목 발생 시 적립식 추가 매수
+            </p>
+          </div>
+
+          <div style="background:rgba(148,163,184,0.1); border:1px solid rgba(148,163,184,0.35); border-radius:10px; padding:12px;">
+            <div style="font-weight:800; color:#cbd5e1; font-size:14px; margin-bottom:4px;">🧱 1단계 바닥 (Stage 1 · 돌파 대기)</div>
+            <p style="font-size:12px;">
+              • <b>차트 특징:</b> 하락이 멈추고 30주 이평선이 수평(Flat)으로 누우며 지지선~저항선 박스권 횡보<br/>
+              • <b>연금 전략:</b> 싸 보인다고 미리 사면 수개월간 기회비용 발생. <b>관심종목에 두고 저항선 돌파(2A 전환) 대기</b>
+            </p>
+          </div>
+
+          <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); border-radius:10px; padding:12px;">
+            <div style="font-weight:800; color:#fbbf24; font-size:14px; margin-bottom:4px;">⚠️ 3단계 천장 (Stage 3 · 분할 익절)</div>
+            <p style="font-size:12px;">
+              • <b>차트 특징:</b> 장기 상승 후 30주선의 기울기가 둔화(수평화)되고 고점에서 진폭이 커지며 30주선을 빈번히 침범<br/>
+              • <b>연금 전략:</b> <b>신규 매수 금지 &amp; 50% 분할 차익실현</b> 후 지지선 이탈 시 전량 매도
+            </p>
+          </div>
+        </div>
+
+        <div style="background:rgba(244,63,94,0.12); border:1px solid rgba(244,63,94,0.45); border-radius:10px; padding:12px 14px;">
+          <div style="font-weight:800; color:#fb7185; font-size:14px; margin-bottom:4px;">🚨 4단계 하락 국면 (Stage 4 · 절대 매수 금지 &amp; 파킹 안전자산 대피)</div>
+          <p style="font-size:12px;">
+            • <b>차트 특징:</b> 박스권 하단 지지선과 30주 이평선을 하향 이탈하고, <b>우하향하는 30주선 아래</b>에서 주가가 흘러내리는 구간<br/>
+            • <b>와인스타인 제1철칙:</b> <b>"4단계 종목은 절대 매수하지 말고, 보유 중이라면 즉시 손절·교체하라."</b> 퇴직연금에서는 4단계 위험자산을 매도하여 <b>CD금리·KOFR·머니마켓 파킹형 안전자산</b>이나 새롭게 떠오르는 <b>2단계 초입(Stage 2A) ETF</b>로 리밸런싱합니다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="kb-etf-real-week.js?v=13"></script>
+  <script src="kb-etf-data.js?v=13"></script>
+  <script src="kb-etf.js?v=13"></script>
 </body>
 </html>

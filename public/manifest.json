@@ -1,9 +1,10 @@
 {
+  "id": "/1r-trader-app",
   "name": "Tom Doub 1R 트레이딩 시스템",
   "short_name": "1R 트레이더",
   "description": "톰 돕(Tom Doub)의 R-단위 포지션 사이징 계산기 & 매매 성적표 웹앱",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/1r?app=1r",
+  "scope": "/1r",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#0b0f19",

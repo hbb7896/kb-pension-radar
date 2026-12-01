@@ -26,14 +26,22 @@ body {
   padding-bottom: 60px;
 }
 
-/* Header */
+/* Header (Scrolls up naturally so it never blocks the screen!) */
 .app-header {
   background: linear-gradient(180deg, #111827 0%, #0b0f19 100%);
-  border-bottom: 1px solid var(--border-color);
-  padding: 20px 24px 0;
+  padding: 12px 16px 6px;
+  position: relative;
+}
+
+.sticky-tab-bar {
   position: sticky;
   top: 0;
   z-index: 50;
+  background: rgba(11, 15, 25, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .header-inner {
@@ -43,25 +51,25 @@ body {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  padding-bottom: 16px;
+  gap: 10px;
+  padding-bottom: 8px;
 }
 
 .brand-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--accent-gold);
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.35);
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 99px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .brand h1 {
-  font-size: 24px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
@@ -71,24 +79,35 @@ body {
 }
 
 .subtitle {
-  font-size: 13px;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 
 .account-summary-bar {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+@media (max-width: 768px) {
+  .account-summary-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .subtitle {
+    display: none;
+  }
 }
 
 .acct-pill {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 8px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  min-width: 150px;
+  min-width: 0;
 }
 
 .acct-pill.highlight {
@@ -97,17 +116,17 @@ body {
 }
 
 .acct-label {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
 .acct-pill strong {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .acct-pill small {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--accent-gold);
 }
 
@@ -116,8 +135,13 @@ body {
   max-width: 1420px;
   margin: 0 auto;
   display: flex;
-  gap: 8px;
+  gap: 4px;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-btn {
@@ -125,15 +149,15 @@ body {
   border: none;
   border-bottom: 3px solid transparent;
   color: var(--text-muted);
-  padding: 11px 16px;
-  font-size: 14px;
+  padding: 9px 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.2s;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tab-btn:hover {

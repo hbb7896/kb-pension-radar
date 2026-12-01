@@ -3,18 +3,22 @@
   let allEtfs = [];
   let filteredEtfs = [];
   let currentAssetTab = 'ALL';      // ALL | CORE | SAFE | RISK | SAVED
+  let dedupMode = 'LEADER';         // LEADER (1번: 중복 제거 대표 대장주 80종 기본) | ALL (전체 284종)
+  let currentStage = 'ALL';         // ALL | FRESH_2A | FRESH_4 | STAGE_2A | STAGE_2B | STAGE_1 | STAGE_3 | STAGE_4
   let currentManager = 'ALL';       // ALL | RISE | TIGER | KODEX | ACE | SOL | PLUS | HANARO | KOSEF | TIMEFOLIO
   let currentCategory = 'ALL';
-  let currentTimeframe = 'day';     // day | week | month
-  let currentChartStyle = 'candle'; // candle | area
-  let currentGridCols = 4;          // 3 | 4 | 6
-  let currentSort = 'kbCore';
+  let currentTimeframe = 'week';    // week (기본: 와인스타인 주봉) | day | month
+  let currentYears = 1;             // 1 (1년) | 2 (2년) | 3 (3년) | 4 (전체)
+  let currentChartStyle = 'candle'; // candle (기본: 일반 캔들차트) | bar | area
+  let candlePalette = 'global';     // 'global' (초록 #0ecb81 / 빨강 #f6465d - 레퍼런스 이미지 스타일) | 'kr' (빨강 #f6465d / 파랑 #3b82f6)
+  let currentGridCols = 1;          // 1 (기본: 1x1 한화면 1종목) | 10 | 2 | 4
+  let currentSort = 'weinstein';
   let searchQuery = '';
   let showAllCards = false;
-  const INITIAL_VISIBLE_LIMIT = 60;
+  const INITIAL_VISIBLE_LIMIT = 40;
 
   // Compare / Portfolio Basket (persisted in localStorage)
-  const STORAGE_KEY = 'kb_pension_compare_etfs_v1';
+  const STORAGE_KEY = 'kb_pension_compare_etfs_v2';
   let savedCodes = [];
   let customWeights = {}; // code -> weight %
 
@@ -28,12 +32,6 @@
     }
   } catch (e) {}
 
-  // Default sample basket (위험자산 2종 + 안전자산 1종 = 70:30 맞춤 예시)
-  if (savedCodes.length === 0) {
-    savedCodes = ['379780', '480020', '461950'];
-    customWeights = { '379780': 40, '480020': 30, '461950': 30 };
-  }
-
   function saveBasket() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedCodes));
@@ -41,25 +39,117 @@
     updateSavedCounts();
   }
 
-  // Modal state
+  // Grid & Modal state
+  let singleActiveIndex = 0;        // 1열 1행(한화면 1개 보기) 현재 선택 종목 인덱스
+  let gridOffsetBars = 0;           // 0 = 최신(현재), >0 = 과거 차트 오프셋(봉 수)
   let activeModalCode = null;
-  let activeModalTf = 'day';
+  let activeModalTf = 'week';
+  let activeModalYears = 1;
+  let modalOffsetBars = 0;          // 상세차트 과거 오프셋(봉 수)
   let activeModalData = null;
   let modalHoverIndex = -1;
+  let dayCandlesLoadPromise = null;
 
   // DOM Elements
   const elGrid = document.getElementById('etfChartGrid');
   const elSearchInput = document.getElementById('etfSearchInput');
   const elBtnClearSearch = document.getElementById('btnClearSearch');
   const elAssetTabs = document.getElementById('assetTabs');
+  const elWeinsteinTabs = document.getElementById('weinsteinTabs');
   const elManagerRow = document.getElementById('managerChipRow');
   const elCategoryRow = document.getElementById('categoryChipRow');
   const elTimeframeGroup = document.getElementById('timeframeGroup');
+  const elPeriodYearsGroup = document.getElementById('periodYearsGroup');
   const elChartStyleGroup = document.getElementById('chartStyleGroup');
   const elGridColsGroup = document.getElementById('gridColsGroup');
   const elSortSelect = document.getElementById('sortSelect');
   const elLoadMoreWrap = document.getElementById('loadMoreWrap');
   const elBtnShowAll = document.getElementById('btnShowAllEtfs');
+
+  const REMOTE_PAGES_BASE = 'https://hbb7896.github.io/kb-pension-radar';
+  let dailyCandlesSourceUrl = '/kb-etf-real-day.json';
+
+  function ensureRealDailyCandlesLoaded(forceReload = false) {
+    if (!forceReload && window.KB_REAL_CANDLES_DAY) return Promise.resolve(window.KB_REAL_CANDLES_DAY);
+    if (forceReload) {
+      dayCandlesLoadPromise = null;
+    }
+    if (!dayCandlesLoadPromise) {
+      const sep = dailyCandlesSourceUrl.includes('?') ? '&' : '?';
+      dayCandlesLoadPromise = fetch(`${dailyCandlesSourceUrl}${sep}_=${Date.now()}`)
+        .then(r => r.ok ? r.json() : {})
+        .then(json => {
+          window.KB_REAL_CANDLES_DAY = json || {};
+          // Clear cached day history so real daily bars are used
+          allEtfs.forEach(e => {
+            if (e._enrichedHistory) delete e._enrichedHistory.day;
+          });
+          return window.KB_REAL_CANDLES_DAY;
+        })
+        .catch(() => ({}));
+    }
+    return dayCandlesLoadPromise;
+  }
+
+  function getBarCount(tf = currentTimeframe, years = currentYears) {
+    const y = Number(years) || 1;
+    if (y >= 4) return 9999;            // 전체(상장 이후 최대 ~4.2년 주봉 / 900일봉)
+    if (tf === 'day') return y * 240;   // 1년 240봉, 2년 480봉, 3년 720봉
+    if (tf === 'month') return y * 12;  // 1년 12봉, 2년 24봉, 3년 36봉
+    return y * 52;                      // 주봉: 1년 52봉, 2년 104봉, 3년 156봉
+  }
+
+  function getFullHistoryForEtf(etf, tf = currentTimeframe) {
+    if (!etf._enrichedHistory) etf._enrichedHistory = {};
+    if (!etf._enrichedHistory[tf] && window.KB_ETF_CATALOG) {
+      const code = String(etf.code);
+      const map = tf === 'day'
+        ? window.KB_REAL_CANDLES_DAY
+        : tf === 'month'
+          ? window.KB_REAL_CANDLES_MONTH
+          : window.KB_REAL_CANDLES_WEEK;
+      if (map && Array.isArray(map[code]) && map[code].length > 0 && window.KB_ETF_CATALOG.enrichHistoricalCandles) {
+        etf._enrichedHistory[tf] = window.KB_ETF_CATALOG.enrichHistoricalCandles(map[code], tf);
+      } else if (window.KB_ETF_CATALOG.generateSyntheticCandles) {
+        etf._enrichedHistory[tf] = window.KB_ETF_CATALOG.generateSyntheticCandles(etf, tf, 220, 0);
+      }
+    }
+    return etf._enrichedHistory[tf] || [];
+  }
+
+  function getCandlesForEtf(etf, tf = currentTimeframe, years = currentYears, offsetBars = gridOffsetBars) {
+    const full = getFullHistoryForEtf(etf, tf);
+    const total = full.length;
+    if (total === 0) return [];
+    const winBars = getBarCount(tf, years);
+    if (winBars >= total) return full;
+    const maxOff = Math.max(0, total - Math.min(total, Math.max(12, Math.floor(winBars * 0.4))));
+    const off = Math.max(0, Math.min(maxOff, Number(offsetBars) || 0));
+    const endIdx = total - off;
+    const startIdx = Math.max(0, endIdx - winBars);
+    return full.slice(startIdx, endIdx);
+  }
+
+  function updateMaLegendText(tf = currentTimeframe) {
+    const isDay = tf === 'day';
+    const maLabels = isDay ? ['21', '50', '150', '200'] : ['12', '20', '30', '40'];
+    const volLabel = isDay ? '50' : '10';
+    const yearsLabel = currentYears >= 4 ? '전체' : `${currentYears}년`;
+    const pastLabel = gridOffsetBars > 0 ? ` · ⏪ 과거(${gridOffsetBars}봉 전)` : ' · 실시간/최신';
+    const maBar = document.getElementById('maLegendBar');
+    if (maBar) {
+      maBar.innerHTML = `
+        <span><b>종가 단순</b> <b style="color:#d946ef;">${maLabels[0]}</b> <b style="color:#0284c7;">${maLabels[1]}</b> <b style="color:#eab308;">${maLabels[2]}</b> <b style="color:#6366f1;">${maLabels[3]}</b></span>
+        <span>| <b>거래량 단순</b> <b style="color:#14b8a6;">${volLabel}</b></span>
+        <span style="color:#fcd34d;">💡 카드 터치 시 과거차트 스크롤·상세차트 (${yearsLabel}${pastLabel})</span>
+      `;
+    }
+    const btnNow = document.getElementById('btnGridNow');
+    if (btnNow) {
+      btnNow.textContent = gridOffsetBars > 0 ? `과거(-${gridOffsetBars}봉)` : '현재';
+      btnNow.classList.toggle('active', gridOffsetBars === 0);
+    }
+  }
 
   // Formatters
   function fmtNum(n) {
@@ -89,20 +179,40 @@
   }
 
   // Client-side indicator calculator (for serverless Firebase Hosting / GitHub Pages)
-  function computeClientCandleIndicators(candles) {
+  function computeClientCandleIndicators(candles, tf = 'week') {
     const closes = candles.map(c => c.close);
     const highs = candles.map(c => c.high);
     const lows = candles.map(c => c.low);
+    const vols = candles.map(c => c.volume || 100000);
+
+    const isDay = tf === 'day';
+    const p1 = isDay ? 21 : 12;
+    const p2 = isDay ? 50 : 20;
+    const p3 = isDay ? 150 : 30;
+    const p4 = isDay ? 200 : 40;
+    const vp = isDay ? 50 : 10;
 
     const enriched = candles.map((c, idx) => {
-      const s5 = closes.slice(Math.max(0, idx - 4), idx + 1);
-      const s20 = closes.slice(Math.max(0, idx - 19), idx + 1);
-      const s60 = closes.slice(Math.max(0, idx - 59), idx + 1);
+      const avg = (arr, p) => {
+        const s = arr.slice(Math.max(0, idx - p + 1), idx + 1);
+        return Math.round(s.reduce((a, b) => a + b, 0) / s.length);
+      };
+      const ma1 = c.ma1 || avg(closes, p1);
+      const ma2 = c.ma2 || avg(closes, p2);
+      const ma3 = c.ma3 || avg(closes, p3);
+      const ma4 = c.ma4 || avg(closes, p4);
+      const volMa = c.volMa || avg(vols, vp);
       return {
         ...c,
-        ma5: Math.round(s5.reduce((a, b) => a + b, 0) / s5.length),
-        ma20: Math.round(s20.reduce((a, b) => a + b, 0) / s20.length),
-        ma60: Math.round(s60.reduce((a, b) => a + b, 0) / s60.length)
+        ma1,
+        ma2,
+        ma3,
+        ma4,
+        volMa,
+        ma5: c.ma5 || avg(closes, 5),
+        ma20: ma2,
+        ma30: ma3,
+        ma60: ma4
       };
     });
 
@@ -139,12 +249,21 @@
       atr14,
       rsi14,
       ma20: enriched[enriched.length - 1]?.ma20 || closes[closes.length - 1],
+      ma30: enriched[enriched.length - 1]?.ma30 || closes[closes.length - 1],
       ma60: enriched[enriched.length - 1]?.ma60 || closes[closes.length - 1]
     };
   }
 
   function applyCatalogData(items, source, timeframe) {
-    allEtfs = items || [];
+    allEtfs = (items || []).map(item => {
+      const weinstein = item.weinstein || (
+        window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage
+          ? window.KB_ETF_CATALOG.analyzeWeinsteinStage(item, item.miniCandles)
+          : null
+      );
+      return { ...item, weinstein };
+    });
+
     const safeCount = allEtfs.filter(x => x.assetClass === 'SAFE').length;
     const riskCount = allEtfs.filter(x => x.assetClass === 'RISK').length;
 
@@ -157,12 +276,15 @@
     document.getElementById('cntSafe').textContent = safeCount;
     document.getElementById('cntRisk').textContent = riskCount;
 
+    // Update Stan Weinstein 4-Stage & Weekly Fresh Signal counts
+    updateStageTabCounts();
+
     const syncEl = document.getElementById('syncBadgeText');
     if (syncEl) {
       const tfLabel = timeframe === 'month' ? '월봉' : timeframe === 'week' ? '주봉' : '일봉';
       syncEl.textContent = source === 'live-naver'
         ? `(🟢 네이버 금융 실시간 시세 연동됨 · ${tfLabel} 기준)`
-        : `(☁️ 클라우드/모바일 독립 엔진 · ${tfLabel} 차트)`;
+        : `(🟢 KRX/네이버 금융 실제 차트 데이터 연동 · ${tfLabel})`;
     }
 
     renderFilterChips();
@@ -170,32 +292,498 @@
     applyFiltersAndRender();
   }
 
-  // Fetch ETF List + Mini Candles (Works 100% Standalone on Firebase/GitHub Pages + Live Server Enrichment)
-  async function loadEtfList(timeframe = currentTimeframe) {
-    const syncEl = document.getElementById('syncBadgeText');
-    if (syncEl) syncEl.textContent = '(차트 데이터 동기화 중...)';
-
-    // 1. Instant client-side load from bundled kb-etf-data.js (for Firebase Hosting & GitHub Pages)
-    if (window.KB_ETF_CATALOG && Array.isArray(window.KB_ETF_CATALOG.KB_PENSION_ETFS)) {
-      const localItems = window.KB_ETF_CATALOG.KB_PENSION_ETFS.map(etf => ({
-        ...etf,
-        miniCandles: window.KB_ETF_CATALOG.generateSyntheticCandles(etf, timeframe, 32)
-      }));
-      applyCatalogData(localItems, 'client-catalog', timeframe);
-    }
-
-    // 2. Try optional live server API if running via node server.js
-    try {
-      const res = await fetch(`/api/kb-etf/list?timeframe=${encodeURIComponent(timeframe)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.items) && data.items.length > 0) {
-          applyCatalogData(data.items, data.source, timeframe);
+  // Parse Naver fchart XML into compact [YYYYMMDD, open, high, low, close, volume] rows
+  function parseNaverFchartXml(xmlText) {
+    const itemRegex = /<item\s+data="([^"]+)"\s*\/>/g;
+    const rows = [];
+    let match;
+    while ((match = itemRegex.exec(xmlText)) !== null) {
+      const parts = match[1].split('|');
+      if (parts.length >= 6) {
+        const rawDate = Number(parts[0]);
+        const open = Number(parts[1]);
+        const high = Number(parts[2]);
+        const low = Number(parts[3]);
+        const close = Number(parts[4]);
+        const volume = Number(parts[5]);
+        if (close > 0) {
+          rows.push([
+            rawDate,
+            open > 0 ? open : close,
+            high > 0 ? high : close,
+            low > 0 ? low : close,
+            close,
+            volume >= 0 ? volume : 0
+          ]);
         }
       }
-    } catch (err) {
-      // Running on static hosting (Firebase Hosting / GitHub Pages) - already rendered via client-catalog!
     }
+    return rows;
+  }
+
+  // Direct JSONP loader for Naver Finance real-time endpoints (no third-party CORS proxy needed)
+  let jsonpSeq = 0;
+  function loadNaverJsonp(baseUrl, timeoutMs = 6000) {
+    return new Promise((resolve) => {
+      const cbName = `__kbNaverJsonpCb_${Date.now()}_${++jsonpSeq}`;
+      const script = document.createElement('script');
+      let settled = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try {
+          delete window[cbName];
+        } catch (e) {
+          window[cbName] = undefined;
+        }
+      };
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(null);
+      }, timeoutMs);
+
+      window[cbName] = (data) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve(data);
+      };
+
+      script.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve(null);
+      };
+
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      script.charset = 'euc-kr';
+      script.async = true;
+      script.src = `${baseUrl}${sep}_callback=${cbName}&_=${Date.now()}`;
+      (document.head || document.body || document.documentElement).appendChild(script);
+    });
+  }
+
+  function kstYmdFromMs(ms) {
+    const d = new Date((ms || Date.now()) + 9 * 3600 * 1000);
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    return y * 10000 + m * 100 + day;
+  }
+
+  function getKstWeekMondayYmd(ymd) {
+    const n = Number(ymd) || 0;
+    if (n < 20000101) return 0;
+    const y = Math.floor(n / 10000);
+    const m = Math.floor((n % 10000) / 100) - 1;
+    const d = n % 100;
+    const dt = new Date(Date.UTC(y, m, d));
+    const dow = dt.getUTCDay(); // 0=Sun..6=Sat
+    const diffToMon = dow === 0 ? -6 : 1 - dow;
+    dt.setUTCDate(dt.getUTCDate() + diffToMon);
+    return dt.getUTCFullYear() * 10000 + (dt.getUTCMonth() + 1) * 100 + dt.getUTCDate();
+  }
+
+  function formatYmdLabel(ymd) {
+    const s = String(ymd || '');
+    if (s.length === 8) return `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6, 8)}`;
+    return s;
+  }
+
+  function mergeLiveBarIntoMap(map, code, tf, tradeYmd, ov, hv, lv, nv, aq) {
+    if (!map || !Array.isArray(map[code]) || map[code].length === 0) return;
+    const rows = map[code];
+    const lastRow = rows[rows.length - 1];
+    const lastYmd = Number(lastRow[0]) || 0;
+    const curYmd = Number(tradeYmd) || lastYmd;
+
+    if (tf === 'day') {
+      if (curYmd > lastYmd) {
+        rows.push([curYmd, ov, hv, lv, nv, aq > 0 ? aq : 0]);
+      } else {
+        lastRow[1] = ov;
+        lastRow[2] = hv;
+        lastRow[3] = lv;
+        lastRow[4] = nv;
+        if (aq > 0) lastRow[5] = aq;
+      }
+    } else if (tf === 'week') {
+      if (curYmd > lastYmd && getKstWeekMondayYmd(curYmd) > getKstWeekMondayYmd(lastYmd)) {
+        rows.push([curYmd, ov, hv, lv, nv, aq > 0 ? aq : 0]);
+      } else {
+        if (curYmd > lastYmd) lastRow[0] = curYmd;
+        lastRow[4] = nv;
+        if (hv > lastRow[2]) lastRow[2] = hv;
+        if (lv < lastRow[3] || lastRow[3] <= 0) lastRow[3] = lv;
+      }
+    } else if (tf === 'month') {
+      if (curYmd > lastYmd && Math.floor(curYmd / 100) > Math.floor(lastYmd / 100)) {
+        rows.push([curYmd, ov, hv, lv, nv, aq > 0 ? aq : 0]);
+      } else {
+        if (curYmd > lastYmd) lastRow[0] = curYmd;
+        lastRow[4] = nv;
+        if (hv > lastRow[2]) lastRow[2] = hv;
+        if (lv < lastRow[3] || lastRow[3] <= 0) lastRow[3] = lv;
+      }
+    }
+  }
+
+  // Auto-sync daily complete KRX snapshot published by GitHub Actions (keeps Firebase & GitHub Pages 100% up-to-date every day)
+  async function syncLatestDailySnapshotFromRemote() {
+    try {
+      const localMeta = window.KB_REAL_SYNC_META || {};
+      const localDate = Number(localMeta.lastCandleDate || 0);
+      const localSyncedMs = localMeta.syncedAt ? Date.parse(localMeta.syncedAt) : 0;
+
+      const metaRes = await fetch(`${REMOTE_PAGES_BASE}/kb-etf-sync-meta.json?_=${Date.now()}`, { cache: 'no-store' });
+      if (!metaRes.ok) return false;
+      const remoteMeta = await metaRes.json();
+      const remoteDate = Number(remoteMeta?.lastCandleDate || 0);
+      const remoteSyncedMs = remoteMeta?.syncedAt ? Date.parse(remoteMeta.syncedAt) : 0;
+
+      if (remoteDate > localDate || (remoteSyncedMs > localSyncedMs + 60000)) {
+        const snapRes = await fetch(`${REMOTE_PAGES_BASE}/kb-etf-real-week.json?_=${Date.now()}`, { cache: 'no-store' });
+        if (!snapRes.ok) return false;
+        const snap = await snapRes.json();
+        if (snap && snap.week && snap.month) {
+          window.KB_REAL_SYNC_META = snap.meta || remoteMeta;
+          window.KB_REAL_CANDLES_WEEK = snap.week;
+          window.KB_REAL_CANDLES_MONTH = snap.month;
+          dailyCandlesSourceUrl = `${REMOTE_PAGES_BASE}/kb-etf-real-day.json`;
+          if (window.KB_REAL_CANDLES_DAY) {
+            ensureRealDailyCandlesLoaded(true);
+          }
+
+          if (Array.isArray(snap.etfs) && snap.etfs.length > 0) {
+            const byCode = new Map(snap.etfs.map(e => [String(e.code), e]));
+            allEtfs.forEach(etf => {
+              const fresh = byCode.get(String(etf.code));
+              if (fresh) {
+                Object.assign(etf, fresh);
+              }
+              etf._enrichedHistory = {};
+              const weekHistory = getFullHistoryForEtf(etf, 'week');
+              etf.miniCandles = weekHistory.slice(-52);
+              if (window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage) {
+                etf.weinstein = window.KB_ETF_CATALOG.analyzeWeinsteinStage(etf, weekHistory);
+              }
+            });
+            updateStageTabCounts();
+            applyFiltersAndRender();
+          }
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function getKstClock(ms = Date.now()) {
+    const d = new Date(ms + 9 * 3600 * 1000);
+    const dow = d.getUTCDay(); // 0=Sun..6=Sat
+    const hour = d.getUTCHours();
+    const min = d.getUTCMinutes();
+    const mins = hour * 60 + min;
+    const ymd = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    return { dow, hour, min, mins, ymd };
+  }
+
+  // 평일 09:00 ~ 15:34 KST = 장중 (장중에는 전일 확정 종가 유지)
+  function isKrxMarketOpenNow(ms = Date.now()) {
+    const { dow, mins } = getKstClock(ms);
+    return dow >= 1 && dow <= 5 && mins >= 9 * 60 && mins < 15 * 60 + 35;
+  }
+
+  // 평일 15:35 이후 = 당일 정규장 마감 완료 (당일 확정 종가 반영 가능)
+  function isWeekdayAfterCloseNow(ms = Date.now()) {
+    const { dow, mins } = getKstClock(ms);
+    return dow >= 1 && dow <= 5 && mins >= 15 * 60 + 35;
+  }
+
+  function formatShortMd(ymd) {
+    const s = String(ymd || '');
+    if (s.length === 8) return `${s.slice(4, 6)}/${s.slice(6, 8)}`;
+    return '';
+  }
+
+  // Fetch finalized closing quote for a single ETF when opening detail modal (only after market close)
+  async function fetchLiveFchartForCode(code, tf = 'week', count = 900) {
+    if (isKrxMarketOpenNow() || !isWeekdayAfterCloseNow()) return null;
+    try {
+      const pollData = await loadNaverJsonp(
+        `https://polling.finance.naver.com/api/realtime?query=SERVICE_ITEM:${encodeURIComponent(code)}`,
+        3500
+      );
+      const areas = pollData?.result?.areas || [];
+      const datas = areas[0]?.datas || [];
+      const d = datas[0];
+      const serverTime = pollData?.result?.time || Date.now();
+      const tradeYmd = kstYmdFromMs(serverTime);
+      if (d && Number(d.nv) > 0 && d.ms === 'CLOSE') {
+        const etf = allEtfs.find(x => String(x.code) === String(code));
+        if (etf) {
+          applyRealtimePollItemToEtf(etf, d, tradeYmd);
+          return true;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function applyRealtimePollItemToEtf(etf, d, tradeYmd = 0) {
+    const nv = Number(d.nv || 0);
+    if (nv <= 0) return false;
+    const ov = Number(d.ov) > 0 ? Number(d.ov) : nv;
+    const hv = Number(d.hv) > 0 ? Math.max(Number(d.hv), nv) : nv;
+    const lv = Number(d.lv) > 0 ? Math.min(Number(d.lv), nv) : nv;
+    const aq = Number(d.aq) >= 0 ? Number(d.aq) : etf.volume;
+    const sv = Number(d.sv || 0);
+
+    etf.price = nv;
+    if (sv > 0) {
+      etf.changePct = Number((((nv - sv) / sv) * 100).toFixed(2));
+    } else if (d.cr != null) {
+      const sign = String(d.rf) === '4' || String(d.rf) === '5' ? -1 : 1;
+      etf.changePct = Number((Math.abs(Number(d.cr)) * sign).toFixed(2));
+    }
+    if (aq > 0) etf.volume = aq;
+
+    ['week', 'day', 'month'].forEach(tf => {
+      const map = tf === 'day'
+        ? window.KB_REAL_CANDLES_DAY
+        : tf === 'month'
+          ? window.KB_REAL_CANDLES_MONTH
+          : window.KB_REAL_CANDLES_WEEK;
+      mergeLiveBarIntoMap(map, etf.code, tf, tradeYmd, ov, hv, lv, nv, aq);
+      if (etf._enrichedHistory) {
+        delete etf._enrichedHistory[tf];
+      }
+    });
+    return true;
+  }
+
+  // Closing-Price-Only ETF Sync:
+  // - 장중(평일 09:00~15:34): 전일 확정 종가 유지 (장중 흔들림 미반영)
+  // - 장마감 후(평일 15:35~ / 주말): 당일(최근 마감일) 확정 종가 자동 반영
+  let isSyncingLive = false;
+  let lastSyncedCloseDate = 0;
+
+  async function syncRealtimeNaverData(manual = false) {
+    if (isSyncingLive) return;
+    isSyncingLive = true;
+
+    const btn = document.getElementById('btnRealtimeRefresh');
+    const syncEl = document.getElementById('syncBadgeText');
+    if (btn && manual) {
+      btn.textContent = '⏳ 종가 시세 확인 중...';
+      btn.disabled = true;
+    }
+
+    let updatedCount = 0;
+    const marketOpen = isKrxMarketOpenNow();
+    const afterCloseWeekday = isWeekdayAfterCloseNow();
+
+    try {
+      // 1. 항상 깃허브 자동 로봇이 매일 장마감 후 저장한 최신 확정 종가 스냅샷부터 확인
+      const remoteUpdated = await syncLatestDailySnapshotFromRemote();
+      if (remoteUpdated) updatedCount += allEtfs.length;
+
+      let latestTradeYmd = Number(window.KB_REAL_SYNC_META?.lastCandleDate || 0);
+      const sampleWeek = window.KB_REAL_CANDLES_WEEK?.['069500'];
+      if (Array.isArray(sampleWeek) && sampleWeek.length > 0) {
+        latestTradeYmd = Math.max(latestTradeYmd, Number(sampleWeek[sampleWeek.length - 1][0]) || 0);
+      }
+
+      // 2. 장중(평일 09:00~15:34)에는 전일 확정 종가만 유지하고 실시간 장중 가격은 덮어쓰지 않음
+      if (marketOpen) {
+        const mdLabel = formatShortMd(latestTradeYmd);
+        const fullLabel = formatYmdLabel(latestTradeYmd);
+        if (syncEl) {
+          syncEl.textContent = `(📊 전일 확정 종가 · ${fullLabel} 마감 기준 | 장중)`;
+        }
+        if (btn) {
+          if (manual) {
+            btn.textContent = `✅ 전일 종가 유지 (${mdLabel})`;
+            btn.disabled = false;
+            setTimeout(() => {
+              btn.textContent = `전일 종가 (${mdLabel})`;
+            }, 2500);
+          } else {
+            btn.textContent = mdLabel ? `전일 종가 (${mdLabel})` : '전일 종가 기준';
+          }
+        }
+        return;
+      }
+
+      // 3. 장마감 후(평일 15:35 이후): 당일 확정 종가가 아직 스냅샷에 없으면 네이버 금융 확정 종가(ms === 'CLOSE') 즉시 반영
+      const todayYmd = getKstClock().ymd;
+      const needTodayCloseOverlay = afterCloseWeekday && (latestTradeYmd < todayYmd || manual);
+
+      if (needTodayCloseOverlay) {
+        try {
+          const codes = allEtfs.map(e => String(e.code));
+          const chunks = [];
+          for (let i = 0; i < codes.length; i += 75) {
+            chunks.push(codes.slice(i, i + 75));
+          }
+          const batchResults = await Promise.all(
+            chunks.map(chunk =>
+              loadNaverJsonp(`https://polling.finance.naver.com/api/realtime?query=SERVICE_ITEM:${chunk.join(',')}`, 5000)
+            )
+          );
+          const etfByCode = new Map(allEtfs.map(e => [String(e.code), e]));
+          batchResults.forEach(res => {
+            const datas = res?.result?.areas?.[0]?.datas;
+            if (!Array.isArray(datas)) return;
+            const serverTime = res?.result?.time || Date.now();
+            const tradeYmd = kstYmdFromMs(serverTime);
+
+            datas.forEach(d => {
+              // 정규장 마감 확정(CLOSE) 상태인 종목만 당일 종가로 반영
+              if (d.ms !== 'CLOSE') return;
+              const etf = etfByCode.get(String(d.cd));
+              if (etf && applyRealtimePollItemToEtf(etf, d, tradeYmd)) {
+                updatedCount++;
+                if (tradeYmd > latestTradeYmd) latestTradeYmd = tradeYmd;
+              }
+            });
+          });
+        } catch (e) {}
+
+        // 3M 수익률·시총 보조 갱신 (당일 종가 반영 시)
+        if (updatedCount > 0) {
+          try {
+            const json = await loadNaverJsonp('https://finance.naver.com/api/sise/etfItemList.nhn', 5000);
+            const list = json?.result?.etfItemList;
+            if (Array.isArray(list) && list.length > 0) {
+              const byCode = new Map(list.map(it => [String(it.itemcode), it]));
+              allEtfs.forEach(etf => {
+                const live = byCode.get(String(etf.code));
+                if (!live) return;
+                if (live.threeMonthEarnRate != null) etf.ret3M = Number(live.threeMonthEarnRate);
+                if (live.marketSum != null) etf.marketCap = Number(live.marketSum);
+              });
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (updatedCount > 0) {
+        allEtfs.forEach(etf => {
+          const weekHistory = getFullHistoryForEtf(etf, 'week');
+          etf.miniCandles = weekHistory.slice(-52);
+          if (window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage) {
+            etf.weinstein = window.KB_ETF_CATALOG.analyzeWeinsteinStage(etf, weekHistory);
+          }
+        });
+        updateStageTabCounts();
+        applyFiltersAndRender();
+        if (activeModalCode && document.getElementById('detailModal')?.classList.contains('open')) {
+          const modalEtf = allEtfs.find(x => String(x.code) === String(activeModalCode));
+          if (modalEtf && activeModalData) {
+            const visibleCandles = getCandlesForEtf(modalEtf, activeModalTf, activeModalYears, modalOffsetBars);
+            const indicators = computeClientCandleIndicators(visibleCandles, activeModalTf);
+            activeModalData = {
+              ...activeModalData,
+              etf: modalEtf,
+              weinstein: modalEtf.weinstein,
+              ...indicators
+            };
+            updateModalPastControls();
+            renderDetailModalContent(activeModalData);
+          }
+        }
+      }
+
+      lastSyncedCloseDate = latestTradeYmd;
+      const fullLabel = formatYmdLabel(latestTradeYmd);
+      const mdLabel = formatShortMd(latestTradeYmd);
+      const isTodayClosed = afterCloseWeekday && latestTradeYmd >= todayYmd;
+      const closeTitle = isTodayClosed ? '당일 확정 종가' : '확정 종가';
+
+      if (syncEl) {
+        syncEl.textContent = `(🟢 ${closeTitle} · ${fullLabel} 마감 기준)`;
+      }
+      if (btn) {
+        if (manual) {
+          btn.textContent = `✅ ${closeTitle} (${mdLabel})`;
+          btn.disabled = false;
+          setTimeout(() => {
+            btn.textContent = `종가 기준 (${mdLabel})`;
+          }, 2500);
+        } else {
+          btn.textContent = mdLabel ? `종가 기준 (${mdLabel})` : '종가 시세 갱신';
+        }
+      }
+    } finally {
+      isSyncingLive = false;
+    }
+  }
+
+  // 장중부터 앱을 켜둔 경우, 오후 15:36 장마감 직후 자동으로 당일 종가를 1회 반영
+  function startAutoMarketSyncTimer() {
+    setInterval(() => {
+      if (document.hidden) return;
+      const { dow, mins, ymd } = getKstClock();
+      if (dow >= 1 && dow <= 5 && mins >= 15 * 60 + 36 && lastSyncedCloseDate < ymd) {
+        syncRealtimeNaverData(false);
+      }
+    }, 3 * 60 * 1000);
+  }
+
+  // Fetch ETF List + Real KRX Candles (Works 100% Standalone on Firebase/GitHub Pages + Daily Auto-Sync + Live Real-Time Sync)
+  async function loadEtfList(timeframe = currentTimeframe) {
+    const syncEl = document.getElementById('syncBadgeText');
+    if (syncEl) syncEl.textContent = '(KRX 실제 차트 데이터 로딩 중...)';
+
+    updateMaLegendText(timeframe);
+    if (timeframe === 'day') {
+      await ensureRealDailyCandlesLoaded();
+    } else {
+      ensureRealDailyCandlesLoaded();
+    }
+
+    // 1. Instant client-side load from bundled real KRX candle database (kb-etf-real-week.js + kb-etf-data.js)
+    if (window.KB_ETF_CATALOG && Array.isArray(window.KB_ETF_CATALOG.KB_PENSION_ETFS)) {
+      const localItems = window.KB_ETF_CATALOG.KB_PENSION_ETFS.map(etf => {
+        const weekHistory = getFullHistoryForEtf(etf, 'week');
+        const weekCandles52 = weekHistory.slice(-52);
+        const weinstein = window.KB_ETF_CATALOG.analyzeWeinsteinStage
+          ? window.KB_ETF_CATALOG.analyzeWeinsteinStage(etf, weekHistory)
+          : null;
+        return {
+          ...etf,
+          miniCandles: weekCandles52,
+          weinstein
+        };
+      });
+      applyCatalogData(localItems, 'real-krx-catalog', timeframe);
+    }
+
+    // 2. If running on local Node server (localhost), use local API; otherwise always run remote daily snapshot + live Naver sync!
+    const isLocalHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (isLocalHost) {
+      try {
+        const res = await fetch(`/api/kb-etf/list?timeframe=${encodeURIComponent(timeframe)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.items) && data.items.length > 0) {
+            applyCatalogData(data.items, data.source, timeframe);
+            syncRealtimeNaverData(false);
+            return;
+          }
+        }
+      } catch (err) {}
+    }
+
+    // 3. Static hosting (Firebase Hosting / GitHub Pages): sync latest finalized closing snapshot (and today's close after 15:35)
+    await syncRealtimeNaverData(false);
   }
 
   function updateSavedCounts() {
@@ -203,24 +791,29 @@
     if (cntSaved) cntSaved.textContent = savedCodes.length;
     const statCompare = document.getElementById('statCompareCount');
     if (statCompare) {
-      statCompare.textContent = `선택 ${savedCodes.length}종 비교 열기`;
+      statCompare.textContent = savedCodes.length;
     }
     renderFloatingDock();
   }
 
   function renderFilterChips() {
-    // 1. Managers
+    // 1. Managers (키움증권 거래 가능 전 운용사)
     const managersOrder = [
       { key: 'ALL', label: '전체 운용사' },
-      { key: 'RISE', label: 'RISE (KB자산운용)' },
-      { key: 'TIGER', label: 'TIGER (미래에셋)' },
       { key: 'KODEX', label: 'KODEX (삼성)' },
+      { key: 'TIGER', label: 'TIGER (미래에셋)' },
+      { key: 'RISE', label: 'RISE (KB)' },
       { key: 'ACE', label: 'ACE (한국투자)' },
       { key: 'SOL', label: 'SOL (신한)' },
       { key: 'PLUS', label: 'PLUS (한화)' },
+      { key: 'KIWOOM', label: 'KIWOOM·KOSEF (키움)' },
       { key: 'HANARO', label: 'HANARO (NH)' },
-      { key: 'KOSEF', label: 'KOSEF (키움)' },
-      { key: 'TIMEFOLIO', label: 'TIMEFOLIO' }
+      { key: 'TIMEFOLIO', label: 'TIMEFOLIO' },
+      { key: 'WON', label: 'WON (우리)' },
+      { key: '1Q', label: '1Q (하나)' },
+      { key: 'KoAct', label: 'KoAct (삼성액티브)' },
+      { key: 'UNICORN', label: 'UNICORN (현대차)' },
+      { key: '기타운용사', label: '기타 운용사' }
     ];
 
     const mgrCounts = {};
@@ -228,8 +821,9 @@
       mgrCounts[item.manager] = (mgrCounts[item.manager] || 0) + 1;
     }
 
-    elManagerRow.innerHTML = `<span class="chip-row-label">운용사별</span>` + managersOrder.map(m => {
+    elManagerRow.innerHTML = `<span class="chip-row-label">운용사</span>` + managersOrder.map(m => {
       const cnt = m.key === 'ALL' ? allEtfs.length : (mgrCounts[m.key] || 0);
+      if (m.key !== 'ALL' && cnt === 0) return '';
       const active = currentManager === m.key ? 'active' : '';
       return `<button type="button" class="filter-chip ${active}" data-mgr="${m.key}">${m.label} (${cnt})</button>`;
     }).join('');
@@ -237,6 +831,7 @@
     elManagerRow.querySelectorAll('.filter-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         currentManager = btn.dataset.mgr;
+        singleActiveIndex = 0;
         renderFilterChips();
         applyFiltersAndRender();
       });
@@ -248,15 +843,16 @@
       '미국대표지수',
       'AI/반도체/빅테크',
       '배당/커버드콜',
-      '채권형(안전자산)',
-      '채권혼합(안전자산)',
-      '금리/파킹형(안전자산)',
-      'TDF/자산배분(안전자산)',
-      '글로벌/테마',
       '국내대표지수',
-      '국내배당/가치',
       '국내섹터/테마',
-      '리츠/인프라'
+      '국내배당/가치',
+      '글로벌/테마',
+      '채권형(안전자산)',
+      '금리/파킹형(안전자산)',
+      '채권혼합(안전자산)',
+      'TDF/자산배분(안전자산)',
+      '리츠/인프라',
+      '레버리지/인버스'
     ];
 
     const catCounts = {};
@@ -264,10 +860,10 @@
       catCounts[item.category] = (catCounts[item.category] || 0) + 1;
     }
 
-    elCategoryRow.innerHTML = `<span class="chip-row-label">카테고리</span>` + categoriesOrder.map(cat => {
+    elCategoryRow.innerHTML = `<span class="chip-row-label">섹터·테마</span>` + categoriesOrder.map(cat => {
       const cnt = cat === 'ALL' ? allEtfs.length : (catCounts[cat] || 0);
       if (cat !== 'ALL' && cnt === 0) return '';
-      const label = cat === 'ALL' ? '전체 테마' : cat;
+      const label = cat === 'ALL' ? '전체 섹터' : cat;
       const active = currentCategory === cat ? 'active' : '';
       return `<button type="button" class="filter-chip ${active}" data-cat="${cat}">${label} (${cnt})</button>`;
     }).join('');
@@ -275,26 +871,147 @@
     elCategoryRow.querySelectorAll('.filter-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         currentCategory = btn.dataset.cat;
+        singleActiveIndex = 0;
         renderFilterChips();
         applyFiltersAndRender();
       });
     });
   }
 
+  function updateStageTabCounts() {
+    const leaderList = allEtfs.filter(x => x.isClusterLeader);
+    const setCnt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setCnt('cntLeaderMode', leaderList.length || allEtfs.length);
+    setCnt('cntAllMode', allEtfs.length);
+
+    const basePool = (dedupMode === 'LEADER' && leaderList.length > 0) ? leaderList : allEtfs;
+    const stCounts = { STAGE_2A: 0, STAGE_2B: 0, STAGE_1: 0, STAGE_3: 0, STAGE_4: 0 };
+    let fresh2ACount = 0;
+    let fresh4Count = 0;
+
+    basePool.forEach(x => {
+      if (x.weinstein) {
+        if (stCounts[x.weinstein.stage] != null) stCounts[x.weinstein.stage]++;
+        if (x.weinstein.isFresh2A) fresh2ACount++;
+        if (x.weinstein.isFresh4) fresh4Count++;
+      }
+    });
+
+    setCnt('cntStageAll', basePool.length);
+    setCnt('cntFresh2A', fresh2ACount);
+    setCnt('cntFresh4', fresh4Count);
+    setCnt('cntStage2A', stCounts.STAGE_2A);
+    setCnt('cntStage2B', stCounts.STAGE_2B);
+    setCnt('cntStage1', stCounts.STAGE_1);
+    setCnt('cntStage3', stCounts.STAGE_3);
+    setCnt('cntStage4', stCounts.STAGE_4);
+  }
+
+  // 4번: 동일 기초자산·테마 내 경쟁 운용사 최저 보수(수수료) & 배당률 자동 비교표 생성
+  function buildPeerComparisonHtml(etf) {
+    if (!etf) return '';
+    let peers = allEtfs.filter(x => x.clusterKey && x.clusterKey === etf.clusterKey);
+    if (peers.length <= 1) {
+      peers = allEtfs
+        .filter(x => x.category === etf.category)
+        .sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
+        .slice(0, 5);
+    } else {
+      peers = peers.slice().sort((a, b) => (a.fee ?? 99) - (b.fee ?? 99) || (b.marketCap || 0) - (a.marketCap || 0)).slice(0, 6);
+    }
+    if (peers.length <= 1) return '';
+
+    const minFee = Math.min(...peers.map(p => Number(p.fee ?? 99)));
+    const maxDiv = Math.max(...peers.map(p => Number(p.divYield ?? 0)));
+    const maxCap = Math.max(...peers.map(p => Number(p.marketCap ?? 0)));
+    const clusterTitle = etf.clusterLabel || etf.category;
+
+    const rowsHtml = peers.map(p => {
+      const isCur = p.code === etf.code;
+      const isLowFee = Number(p.fee ?? 99) === minFee;
+      const isHighDiv = maxDiv >= 1.2 && Number(p.divYield ?? 0) === maxDiv;
+      const isTopCap = maxCap > 0 && Number(p.marketCap ?? 0) === maxCap;
+      return `
+        <tr class="peer-row ${isCur ? 'current-peer' : ''}" data-peer-code="${p.code}" title="클릭하면 ${p.name} 차트로 즉시 전환됩니다">
+          <td style="font-weight:${isCur ? '800' : '600'}; color:${isCur ? '#f0b90b' : '#eaecef'};">
+            <span class="mgr-badge mgr-${p.manager}" style="font-size:9.5px; padding:1px 5px; margin-right:4px;">${p.manager}</span>
+            ${p.name} <small style="color:#848e9c;">(${p.code})</small>
+            ${isTopCap ? '<span class="peer-tag top-cap">시총1위</span>' : ''}
+          </td>
+          <td style="font-weight:700; color:${isLowFee ? '#0ecb81' : '#cbd5e1'}; white-space:nowrap;">
+            연 ${(p.fee || 0).toFixed(3)}%
+            ${isLowFee ? '<span class="peer-tag low-fee">최저보수</span>' : ''}
+          </td>
+          <td style="font-weight:700; color:${isHighDiv ? '#f0b90b' : '#cbd5e1'}; white-space:nowrap;">
+            연 ${(p.divYield || 0).toFixed(2)}%
+            ${isHighDiv ? '<span class="peer-tag high-div">최고배당</span>' : ''}
+          </td>
+          <td class="${colorClass(p.ret3M)}" style="font-weight:700; white-space:nowrap;">
+            ${fmtPct(p.ret3M, 1)}
+          </td>
+          <td style="color:#848e9c; white-space:nowrap; text-align:right;">
+            ${fmtNum(p.marketCap || 0)}억
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div class="peer-compare-box">
+        <div class="peer-compare-header">
+          <span class="peer-compare-title">동일 테마 경쟁 ETF 보수 · 배당 비교 · <b style="color:#f0b90b;">${clusterTitle}</b> (${peers.length}종)</span>
+          <span class="peer-compare-sub">종목 클릭 시 해당 ETF 차트로 바로 전환</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="peer-table">
+            <thead>
+              <tr>
+                <th>운용사 · 종목명</th>
+                <th>총보수(연 수수료)</th>
+                <th>연 분배율(배당)</th>
+                <th>3개월 수익</th>
+                <th style="text-align:right;">시가총액</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   function applyFiltersAndRender() {
     const q = searchQuery.trim().toUpperCase();
 
     filteredEtfs = allEtfs.filter(item => {
+      // 1번: 중복 제거 대표 대장주 모드 (검색어가 없고 운용사 전체일 때 대표 대장주만 필터링)
+      if (dedupMode === 'LEADER' && !q && currentManager === 'ALL' && item.isClusterLeader === false) {
+        return false;
+      }
+
       if (currentAssetTab === 'CORE' && !item.kbCore) return false;
       if (currentAssetTab === 'SAFE' && item.assetClass !== 'SAFE') return false;
       if (currentAssetTab === 'RISK' && item.assetClass !== 'RISK') return false;
       if (currentAssetTab === 'SAVED' && !savedCodes.includes(item.code)) return false;
 
+      // 2번: 금주 신규 2A 돌파 / 신규 4단계 이탈 시그널 탭 및 4단계 필터
+      if (currentStage === 'FRESH_2A') {
+        if (!item.weinstein || !item.weinstein.isFresh2A) return false;
+      } else if (currentStage === 'FRESH_4') {
+        if (!item.weinstein || !item.weinstein.isFresh4) return false;
+      } else if (currentStage !== 'ALL') {
+        if (!item.weinstein || item.weinstein.stage !== currentStage) return false;
+      }
+
       if (currentManager !== 'ALL' && item.manager !== currentManager) return false;
       if (currentCategory !== 'ALL' && item.category !== currentCategory) return false;
 
       if (q) {
-        const hay = `${item.name} ${item.code} ${item.manager} ${item.category} ${item.desc || ''}`.toUpperCase();
+        const stTxt = item.weinstein ? `${item.weinstein.stageBadge} ${item.weinstein.stageNameFull}` : '';
+        const clTxt = item.clusterLabel || '';
+        const hay = `${item.name} ${item.code} ${item.manager} ${item.category} ${clTxt} ${item.desc || ''} ${stTxt}`.toUpperCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -302,6 +1019,15 @@
 
     // Sort
     filteredEtfs.sort((a, b) => {
+      if (currentSort === 'weinstein') {
+        const sa = a.weinstein?.weinsteinScore ?? 50;
+        const sb = b.weinstein?.weinsteinScore ?? 50;
+        if (sb !== sa) return sb - sa;
+        return (b.ret1M || 0) - (a.ret1M || 0);
+      }
+      if (currentSort === 'mansfieldRS') {
+        return (b.weinstein?.mansfieldRS ?? 0) - (a.weinstein?.mansfieldRS ?? 0);
+      }
       if (currentSort === 'kbCore') {
         if (a.kbCore !== b.kbCore) return a.kbCore ? -1 : 1;
         return (b.ret3M || 0) - (a.ret3M || 0);
@@ -317,6 +1043,65 @@
 
     document.getElementById('filteredCountText').textContent = filteredEtfs.length;
 
+    const badgeWrap = document.getElementById('activeFilterBadges');
+    if (badgeWrap) {
+      let bHtml = '';
+      if (currentManager !== 'ALL') {
+        bHtml += `<button type="button" class="btn-card-act active" data-clear-mgr="1" style="margin-right:4px;">${currentManager} ✕</button>`;
+      }
+      if (currentCategory !== 'ALL') {
+        bHtml += `<button type="button" class="btn-card-act active" data-clear-cat="1" style="margin-right:4px;">${currentCategory} ✕</button>`;
+      }
+      badgeWrap.innerHTML = bHtml;
+      badgeWrap.querySelectorAll('[data-clear-mgr]').forEach(b => {
+        b.addEventListener('click', () => {
+          currentManager = 'ALL';
+          renderFilterChips();
+          applyFiltersAndRender();
+        });
+      });
+      badgeWrap.querySelectorAll('[data-clear-cat]').forEach(b => {
+        b.addEventListener('click', () => {
+          currentCategory = 'ALL';
+          renderFilterChips();
+          applyFiltersAndRender();
+        });
+      });
+    }
+
+    const singleDeckBar = document.getElementById('singleDeckBar');
+    const singleSelect = document.getElementById('singleSelectEtf');
+    const singlePosBadge = document.getElementById('singlePosBadge');
+
+    if (currentGridCols === 1) {
+      // 1열 1행 모드: 한 화면에 딱 1개 종목만 크게 표시!
+      elLoadMoreWrap.style.display = 'none';
+      if (singleDeckBar) {
+        singleDeckBar.style.display = filteredEtfs.length > 0 ? 'flex' : 'none';
+      }
+      if (singleActiveIndex >= filteredEtfs.length) singleActiveIndex = 0;
+      if (singleActiveIndex < 0) singleActiveIndex = Math.max(0, filteredEtfs.length - 1);
+
+      if (singlePosBadge) {
+        singlePosBadge.textContent = filteredEtfs.length > 0
+          ? `${singleActiveIndex + 1} / ${filteredEtfs.length}`
+          : '0 / 0';
+      }
+      if (singleSelect && filteredEtfs.length > 0) {
+        singleSelect.innerHTML = filteredEtfs.map((e, idx) => {
+          const st = e.weinstein ? e.weinstein.stageShort : '';
+          return `<option value="${idx}" ${idx === singleActiveIndex ? 'selected' : ''}>[${idx + 1}번 · ${st}] ${e.name} (${e.code}) · ${fmtNum(e.price)}원 (${fmtPct(e.changePct, 2)})</option>`;
+        }).join('');
+      }
+      const oneList = filteredEtfs.length > 0 ? [filteredEtfs[singleActiveIndex]] : [];
+      renderGridCards(oneList);
+      return;
+    }
+
+    if (singleDeckBar) {
+      singleDeckBar.style.display = 'none';
+    }
+
     const visibleList = showAllCards ? filteredEtfs : filteredEtfs.slice(0, INITIAL_VISIBLE_LIMIT);
     if (!showAllCards && filteredEtfs.length > INITIAL_VISIBLE_LIMIT) {
       elLoadMoreWrap.style.display = 'block';
@@ -326,6 +1111,12 @@
     }
 
     renderGridCards(visibleList);
+  }
+
+  function stepSingleEtf(delta) {
+    if (filteredEtfs.length === 0) return;
+    singleActiveIndex = (singleActiveIndex + delta + filteredEtfs.length) % filteredEtfs.length;
+    applyFiltersAndRender();
   }
 
   function renderGridCards(list) {
@@ -340,38 +1131,60 @@
     }
 
     const tfLabel = currentTimeframe === 'month' ? '월봉' : currentTimeframe === 'week' ? '주봉' : '일봉';
+    const isDay = currentTimeframe === 'day';
+    const maTitle = isDay ? '이평 21·50·150·200' : '이평 12·20·30·40';
+    const volTitle = isDay ? '거래량 50' : '거래량 10';
 
     elGrid.innerHTML = list.map(etf => {
-      const inCompare = savedCodes.includes(etf.code);
-      const assetLabel = etf.assetClass === 'SAFE' ? '안전자산100%' : '위험자산70%';
+      const w = etf.weinstein || {
+        stage: 'STAGE_2B',
+        stageBadge: '📈 2단계 상승',
+        distFromMa30Pct: 2.1,
+        ma30SlopeLabel: '우상향 ↗',
+        mansfieldRS: 3.5,
+        supportPrice: Math.round((etf.price || 15000) * 0.97)
+      };
+      const rsColor = w.mansfieldRS >= 0 ? '#0ecb81' : '#f6465d';
+      const distColor = w.distFromMa30Pct >= 0 ? '#f0b90b' : '#38bdf8';
+      const freshHtml = w.isFresh2A
+        ? `<span class="fresh-signal-badge up">${w.fresh2ALabel || '금주 신규 2A 돌파'}</span>`
+        : w.isFresh4
+          ? `<span class="fresh-signal-badge dn">${w.fresh4Label || '금주 30주선 이탈 경고'}</span>`
+          : '';
+      const peerCompareHtml = (currentGridCols === 1 || currentGridCols === 10)
+        ? buildPeerComparisonHtml(etf)
+        : '';
+
       return `
-        <article class="etf-card ${inCompare ? 'in-compare' : ''}" data-code="${etf.code}">
+        <article class="etf-card" data-code="${etf.code}">
           <div class="card-top-badges">
             <div class="badge-group-left">
+              <span class="stage-badge stage-${w.stage}">${w.stageBadge}</span>
+              ${freshHtml}
               <span class="mgr-badge mgr-${etf.manager}">${etf.manager}</span>
-              <span class="asset-badge ${etf.assetClass}">${assetLabel}</span>
-              ${etf.kbCore ? `<span style="font-size:10px; color:#ffbc00; font-weight:800;">★핵심</span>` : ''}
+              ${etf.clusterLabel ? `<span style="font-size:10.5px; color:#848e9c; font-weight:600;">${etf.clusterLabel}</span>` : ''}
             </div>
-            <div class="card-actions">
-              <button type="button" class="btn-card-act btn-toggle-compare ${inCompare ? 'active' : ''}" data-code="${etf.code}" title="비교차트 및 70:30 포트폴리오에 담기">
-                ${inCompare ? '✓ 비교중' : '+ 비교'}
-              </button>
-            </div>
+            <span class="etf-code">${etf.code}</span>
           </div>
 
           <div class="card-title-row">
             <h3 class="etf-name" title="${etf.name}">${etf.name}</h3>
-            <span class="etf-code">${etf.code}</span>
           </div>
 
           <div class="card-price-row">
             <span class="etf-price">${fmtNum(etf.price)}<small style="font-size:11px; font-weight:500; color:#94a3b8; margin-left:2px;">원</small></span>
             <span class="etf-chg ${badgeChgClass(etf.changePct)}">${fmtPct(etf.changePct, 2)}</span>
+            <span style="margin-left:auto; font-size:11px; color:#94a3b8; font-weight:700;">${tfLabel} · ${currentYears >= 4 ? '전체' : currentYears + '년'} (${maTitle} / ${volTitle})</span>
           </div>
 
-          <div class="mini-chart-wrap">
+          <div class="mini-chart-wrap" data-code="${etf.code}">
             <canvas class="mini-chart-canvas" id="canvas-${etf.code}"></canvas>
-            <span class="chart-overlay-tag">${etf.category} · ${tfLabel}</span>
+          </div>
+
+          <div class="card-weinstein-bar">
+            <span>30선 <b style="color:${distColor};">${fmtPct(w.distFromMa30Pct, 1)}</b> (${w.ma30SlopeLabel})</span>
+            <span>RS <b style="color:${rsColor};">${w.mansfieldRS >= 0 ? '+' : ''}${w.mansfieldRS}</b></span>
+            <span>손절선 <b style="color:#cbd5e1;">${fmtNum(w.stopLossPrice || w.supportPrice)}</b></span>
           </div>
 
           <div class="card-metrics-grid">
@@ -393,29 +1206,103 @@
             </div>
           </div>
 
+          ${peerCompareHtml}
+
           <div class="card-footer-meta">
             <span>연분배율 <b style="color:#f8fafc;">${(etf.divYield || 0).toFixed(2)}%</b></span>
             <span>총보수 <b style="color:#cbd5e1;">연 ${(etf.fee || 0).toFixed(3)}%</b></span>
           </div>
+
+          ${currentGridCols === 1 ? `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:6px; border-top:1px solid #1e2329;">
+            <button type="button" class="btn-single-nav btn-card-prev-etf">◀ 이전 종목</button>
+            <button type="button" class="btn-card-act" style="padding:6px 12px; font-size:11.5px; font-weight:600; color:#848e9c; border-color:#262b36; background:#0b0e11;">
+              차트 클릭 시 과거 타임라인 슬라이더 · 상세 분석 (${singleActiveIndex + 1} / ${filteredEtfs.length})
+            </button>
+            <button type="button" class="btn-single-nav btn-card-next-etf">다음 종목 ▶</button>
+          </div>
+          ` : ''}
         </article>
       `;
     }).join('');
 
-    // Attach click events & draw mini canvases
+    // Attach click events & draw MTS canvases with ResizeObserver for 1:1 crisp aspect ratio
+    const drawCardCanvas = (etf) => {
+      const canvas = document.getElementById(`canvas-${etf.code}`);
+      if (!canvas) return;
+      const candles = getCandlesForEtf(etf, currentTimeframe, currentYears);
+      drawMtsChart(canvas, candles, {
+        etf,
+        timeframe: currentTimeframe,
+        years: currentYears,
+        style: currentChartStyle,
+        weinstein: etf.weinstein,
+        isDetail: false
+      });
+    };
+
     requestAnimationFrame(() => {
       for (const etf of list) {
-        const canvas = document.getElementById(`canvas-${etf.code}`);
-        if (canvas && etf.miniCandles) {
-          drawMiniChart(canvas, etf.miniCandles, currentChartStyle);
+        drawCardCanvas(etf);
+        const wrap = document.querySelector(`.mini-chart-wrap[data-code="${etf.code}"]`);
+        if (wrap && typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(() => drawCardCanvas(etf));
+          ro.observe(wrap);
         }
       }
     });
 
     elGrid.querySelectorAll('.etf-card').forEach(card => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-toggle-compare')) return;
+        if (
+          e.target.closest('.btn-toggle-compare') ||
+          e.target.closest('.btn-card-prev-etf') ||
+          e.target.closest('.btn-card-next-etf') ||
+          e.target.closest('.peer-row')
+        ) return;
         const code = card.dataset.code;
-        openDetailModal(code);
+        openDetailModal(code, currentTimeframe, currentYears);
+      });
+    });
+
+    // 4번: 동일 테마 비교표에서 경쟁 ETF 클릭 시 해당 ETF 차트로 바로 전환
+    elGrid.querySelectorAll('.peer-row[data-peer-code]').forEach(row => {
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetCode = row.dataset.peerCode;
+        if (!targetCode) return;
+        const targetIdxInFiltered = filteredEtfs.findIndex(x => x.code === targetCode);
+        if (targetIdxInFiltered >= 0) {
+          singleActiveIndex = targetIdxInFiltered;
+          applyFiltersAndRender();
+        } else {
+          // 대표 대장주 모드여서 숨겨진 경쟁사 종목인 경우 전체 모드로 전환하거나 상세모달을 즉시 오픈
+          dedupMode = 'ALL';
+          document.querySelectorAll('#dedupModeGroup button').forEach(b => {
+            b.classList.toggle('active', b.dataset.dedup === 'ALL');
+          });
+          updateStageTabCounts();
+          applyFiltersAndRender();
+          const newIdx = filteredEtfs.findIndex(x => x.code === targetCode);
+          if (newIdx >= 0) {
+            singleActiveIndex = newIdx;
+            applyFiltersAndRender();
+          }
+        }
+      });
+    });
+
+    elGrid.querySelectorAll('.btn-card-prev-etf').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stepSingleEtf(-1);
+      });
+    });
+
+    elGrid.querySelectorAll('.btn-card-next-etf').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stepSingleEtf(1);
       });
     });
 
@@ -427,123 +1314,424 @@
     });
   }
 
-  // Draw Mini Chart on Card Canvas
-  function drawMiniChart(canvas, candles, style = 'candle') {
-    if (!candles || candles.length === 0) return;
+  function fmtVolK(v) {
+    const k = Math.round((Number(v) || 0) / 1000);
+    return `${k.toLocaleString('ko-KR')}K`;
+  }
+
+  function shortDateLabel(dateStr, years = 1) {
+    if (!dateStr) return '';
+    // dateStr is YYYY-MM-DD
+    const parts = String(dateStr).split('-');
+    if (parts.length < 3) return dateStr;
+    return years >= 2 ? `${parts[0].slice(2)}/${parts[1]}` : `${parts[1]}/${parts[2]}`;
+  }
+
+  // Pro Black Terminal Chart Renderer (Binance / TradingView Pro Style on Pure Black #06080a Background)
+  function drawMtsChart(canvas, rawCandles, opts = {}) {
+    if (!canvas || !rawCandles || rawCandles.length === 0) return;
+    const tf = opts.timeframe || currentTimeframe;
+    const style = opts.style || currentChartStyle || 'candle';
+    const isDetail = Boolean(opts.isDetail);
+    const hoverIdx = opts.hoverIndex != null ? opts.hoverIndex : -1;
+    const isDay = tf === 'day';
+    const isGlobalPalette = candlePalette === 'global';
+    const upColor = isGlobalPalette ? '#0ecb81' : '#f6465d';
+    const dnColor = isGlobalPalette ? '#f6465d' : '#3b82f6';
+    const upVolColor = isGlobalPalette ? 'rgba(14, 203, 129, 0.72)' : 'rgba(246, 70, 93, 0.72)';
+    const dnVolColor = isGlobalPalette ? 'rgba(246, 70, 93, 0.72)' : 'rgba(59, 130, 246, 0.72)';
+
+    // Ensure indicators ma1..ma4 and volMa exist on every candle
+    const candles = (rawCandles[0] && rawCandles[0].ma1 != null && rawCandles[0].volMa != null)
+      ? rawCandles
+      : computeClientCandleIndicators(rawCandles, tf).candles;
+
     const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    const w = rect.width || 260;
-    const h = rect.height || 116;
+    const parent = canvas.parentElement;
+    const rect = (parent || canvas).getBoundingClientRect();
+    const w = Math.max(280, Math.round(rect.width || (parent && parent.clientWidth) || (isDetail ? 960 : 640)));
+    const h = Math.max(240, Math.round(rect.height || (parent && parent.clientHeight) || (isDetail ? 450 : 420)));
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.clearRect(0, 0, w, h);
+    // 1. Pure Matte Black Background (#06080a)
+    ctx.fillStyle = '#06080a';
+    ctx.fillRect(0, 0, w, h);
 
-    const padTop = 18;
-    const padBot = 14;
-    const padLeft = 6;
-    const padRight = 6;
-    const plotW = w - padLeft - padRight;
-    const plotH = h - padTop - padBot;
+    const padLeft = isDetail ? 14 : 12;
+    const padRight = isDetail ? 78 : 68;
+    const headerH = isDetail ? 24 : 20;
+    const dateStripH = isDetail ? 38 : 34; // Row 1: Date timestamps, Row 2: Vol & Volume MA readout
+    const priceTop = headerH;
+    const priceH = Math.round((h - headerH - dateStripH) * 0.72);
+    const dateTop = priceTop + priceH;
+    const volTop = dateTop + dateStripH;
+    const volH = Math.max(30, h - volTop - 6);
+    const plotW = Math.max(60, w - padLeft - padRight);
 
+    // Compute min/max price (including MAs) & max volume
     let minP = Infinity;
     let maxP = -Infinity;
-    for (const c of candles) {
-      if (c.low < minP) minP = c.low;
-      if (c.high > maxP) maxP = c.high;
-    }
-    if (maxP <= minP) maxP = minP + 10;
-    const range = maxP - minP;
+    let maxHigh = -Infinity;
+    let minLow = Infinity;
+    let highIdx = 0;
+    let lowIdx = 0;
+    let maxVol = 1;
+    let minVol = Infinity;
 
-    const toY = (val) => padTop + plotH - ((val - minP) / range) * plotH;
+    candles.forEach((c, idx) => {
+      if (c.high > maxHigh) { maxHigh = c.high; highIdx = idx; }
+      if (c.low < minLow) { minLow = c.low; lowIdx = idx; }
+      if (c.high > maxP) maxP = c.high;
+      if (c.low < minP) minP = c.low;
+      for (const k of ['ma1', 'ma2', 'ma3', 'ma4']) {
+        const mv = c[k];
+        if (mv != null && mv > 0) {
+          if (mv > maxP) maxP = mv;
+          if (mv < minP) minP = mv;
+        }
+      }
+      if (c.volume > maxVol) maxVol = c.volume;
+      if (c.volume > 0 && c.volume < minVol) minVol = c.volume;
+      if (c.volMa > maxVol) maxVol = c.volMa;
+    });
+    if (!isFinite(minVol)) minVol = 0;
+
+    if (maxP <= minP) maxP = minP + 10;
+    const rawRange = maxP - minP;
+    const paddedMaxP = maxP + rawRange * 0.10;
+    const paddedMinP = Math.max(0, minP - rawRange * 0.10);
+    const pRange = Math.max(1, paddedMaxP - paddedMinP);
+
+    const toY = (val) => priceTop + priceH - ((val - paddedMinP) / pRange) * priceH;
+    const toVolY = (v) => volTop + volH - Math.min(1, Math.max(0, v / (maxVol * 1.08))) * (volH - 6);
     const stepX = plotW / candles.length;
 
-    // Subtle horizontal grid lines
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    // 2. Ultra-Clean Horizontal Grid Lines (Binance / TradingView Minimal Grid)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
     ctx.lineWidth = 1;
-    for (let g = 0.25; g <= 0.75; g += 0.5) {
-      const gy = padTop + plotH * g;
+    const gridRows = 4;
+    for (let r = 1; r <= gridRows; r++) {
+      const gy = Math.round(priceTop + (priceH / (gridRows + 1)) * r) + 0.5;
       ctx.beginPath();
-      ctx.moveTo(padLeft, gy);
-      ctx.lineTo(w - padRight, gy);
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
       ctx.stroke();
     }
 
+    // Subtle Center Watermark (like BINANCE watermark in reference image)
+    if (opts.etf) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.032)';
+      ctx.textAlign = 'center';
+      ctx.font = `800 ${isDetail ? '26px' : '21px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+      ctx.fillText(`KB ETF · ${opts.etf.code}`, padLeft + plotW * 0.5, priceTop + priceH * 0.48);
+      ctx.font = `700 ${isDetail ? '14px' : '12px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+      ctx.fillText(opts.etf.name, padLeft + plotW * 0.5, priceTop + priceH * 0.48 + (isDetail ? 22 : 18));
+      ctx.restore();
+    }
+
+    // 3. Date Row & Volume MA Header Strip (Exact layout of reference image)
+    const dateSplits = plotW < 260 ? 2 : (isDetail ? 3 : 2);
+    ctx.font = `${isDetail ? '500 11px' : '500 10.5px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.fillStyle = '#848e9c';
+    ctx.textAlign = 'center';
+
+    let lastDrawnX = -999;
+    for (let d = 1; d <= dateSplits; d++) {
+      const idx = Math.min(candles.length - 1, Math.floor((candles.length / (dateSplits + 0.6)) * d));
+      const gx = Math.round(padLeft + idx * stepX + stepX * 0.5);
+      const rawDate = candles[idx]?.date || '';
+      if (gx - lastDrawnX >= 95) {
+        ctx.fillText(rawDate, gx, dateTop + 13);
+        lastDrawnX = gx;
+      }
+    }
+
+    // Thin divider between Date row and Volume Header row
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, dateTop + 19.5);
+    ctx.lineTo(w, dateTop + 19.5);
+    ctx.stroke();
+
+    // Volume Header Row: "Vol: 284K   MA(10): 316K"
+    const lastC = candles[candles.length - 1];
+    const volTargetIdx = (isDetail && hoverIdx >= 0 && hoverIdx < candles.length) ? hoverIdx : candles.length - 1;
+    const vc = candles[volTargetIdx] || lastC;
+    const volPeriodNum = isDay ? 50 : 10;
+    ctx.font = `${isDetail ? '600 11px' : '600 10.5px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.textAlign = 'left';
+    let vx = padLeft;
+    const vyText = dateTop + 33;
+    ctx.fillStyle = '#848e9c';
+    const vTxt1 = `Vol: ${fmtVolK(vc.volume)}   `;
+    ctx.fillText(vTxt1, vx, vyText);
+    vx += ctx.measureText(vTxt1).width;
+    ctx.fillStyle = '#f0b90b';
+    const vTxt2 = `MA(${volPeriodNum}): ${fmtVolK(vc.volMa || vc.volume)}`;
+    ctx.fillText(vTxt2, vx, vyText);
+
+    // 4. Top-Left MA Readout ("MA(12): 41,250  MA(20): 42,100  MA(30): 43,800  MA(40): 44,920")
+    const maPeriods = isDay ? ['21', '50', '150', '200'] : ['12', '20', '30', '40'];
+    const maColors = ['#f0b90b', '#e879f9', '#38bdf8', '#818cf8'];
+    const maKeys = ['ma1', 'ma2', 'ma3', 'ma4'];
+    ctx.font = `${isDetail ? '600 11px' : '600 10px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.textAlign = 'left';
+    let lx = padLeft;
+    const ly = isDetail ? 15 : 14;
+    maPeriods.forEach((p, idx) => {
+      const mVal = vc[maKeys[idx]];
+      const label = `MA(${p}): ${mVal ? fmtNum(mVal) : '-'}   `;
+      ctx.fillStyle = maColors[idx];
+      ctx.fillText(label, lx, ly);
+      lx += ctx.measureText(label).width;
+    });
+
+    // 5. Draw Candlesticks / OHLC Bars / Area & Volume Bars
     if (style === 'area') {
       const firstClose = candles[0].close;
       const lastClose = candles[candles.length - 1].close;
       const isUp = lastClose >= firstClose;
-      const mainColor = isUp ? '#ef4444' : '#3b82f6';
-
-      const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-      grad.addColorStop(0, isUp ? 'rgba(239, 68, 68, 0.36)' : 'rgba(59, 130, 246, 0.36)');
-      grad.addColorStop(1, 'rgba(9, 13, 22, 0.0)');
+      const mainColor = isUp ? upColor : dnColor;
+      const grad = ctx.createLinearGradient(0, priceTop, 0, dateTop);
+      grad.addColorStop(0, isUp ? 'rgba(14, 203, 129, 0.28)' : 'rgba(246, 70, 93, 0.28)');
+      grad.addColorStop(1, 'rgba(6, 8, 10, 0.0)');
 
       ctx.beginPath();
       candles.forEach((c, i) => {
-        const x = padLeft + i * stepX + stepX * 0.5;
-        const y = toY(c.close);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const cx = padLeft + i * stepX + stepX * 0.5;
+        const cy = toY(c.close);
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
       });
       ctx.strokeStyle = mainColor;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-
-      ctx.lineTo(padLeft + (candles.length - 1) * stepX + stepX * 0.5, padTop + plotH);
-      ctx.lineTo(padLeft + stepX * 0.5, padTop + plotH);
+      ctx.lineTo(padLeft + (candles.length - 1) * stepX + stepX * 0.5, dateTop);
+      ctx.lineTo(padLeft + stepX * 0.5, dateTop);
       ctx.closePath();
       ctx.fillStyle = grad;
       ctx.fill();
-    } else {
-      // Candle + MA20
-      const barW = Math.max(2, Math.min(8, stepX * 0.66));
-      candles.forEach((c, i) => {
-        const cx = padLeft + i * stepX + stepX * 0.5;
-        const isUp = c.close >= c.open;
-        const color = isUp ? '#ef4444' : '#3b82f6';
+    }
 
-        // Wick
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
+    const isLarge = isDetail || currentGridCols === 1 || currentGridCols === 10;
+    const barW = Math.max(2.0, Math.min(isLarge ? 11 : 7.5, stepX * 0.62));
+    const tickW = Math.max(1.4, Math.min(isLarge ? 5 : 3.5, stepX * 0.42));
+
+    candles.forEach((c, i) => {
+      const cx = Math.round(padLeft + i * stepX + stepX * 0.5) + 0.5;
+      const isUp = c.close >= c.open;
+      const cColor = isUp ? upColor : dnColor;
+
+      if (style === 'bar') {
+        ctx.strokeStyle = cColor;
+        ctx.lineWidth = stepX < 2.2 ? 1 : 1.3;
+        const yH = toY(c.high);
+        const yL = toY(c.low);
+        const yO = toY(c.open);
+        const yC = toY(c.close);
+        ctx.beginPath();
+        ctx.moveTo(cx, yH);
+        ctx.lineTo(cx, yL);
+        if (stepX >= 2.2) {
+          ctx.moveTo(cx - tickW, yO);
+          ctx.lineTo(cx, yO);
+          ctx.moveTo(cx, yC);
+          ctx.lineTo(cx + tickW, yC);
+        }
+        ctx.stroke();
+      } else if (style !== 'area') {
+        // Sleek Binance / TradingView Candlestick
+        ctx.strokeStyle = cColor;
+        ctx.lineWidth = stepX < 3 ? 1 : 1.25;
         ctx.beginPath();
         ctx.moveTo(cx, toY(c.high));
         ctx.lineTo(cx, toY(c.low));
         ctx.stroke();
 
-        // Body
-        const yOpen = toY(c.open);
-        const yClose = toY(c.close);
-        const top = Math.min(yOpen, yClose);
-        const bh = Math.max(1.5, Math.abs(yClose - yOpen));
-        ctx.fillStyle = color;
+        const yO = toY(c.open);
+        const yC = toY(c.close);
+        const top = Math.min(yO, yC);
+        const bh = Math.max(1.8, Math.abs(yC - yO));
+        ctx.fillStyle = cColor;
         ctx.fillRect(cx - barW / 2, top, barW, bh);
-      });
+      }
 
-      // Draw 10/20-bar rolling average line in yellow
+      // Bottom Volume Bar
+      const vy = toVolY(c.volume);
+      const vh = Math.max(1.5, volTop + volH - vy);
+      ctx.fillStyle = isUp ? upVolColor : dnVolColor;
+      ctx.fillRect(cx - barW / 2, vy, Math.max(1.2, barW), vh);
+    });
+
+    // 6. Smooth Price Moving Average Curves
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    maKeys.forEach((key, idx) => {
       ctx.beginPath();
+      let started = false;
       candles.forEach((c, i) => {
-        const slice = candles.slice(Math.max(0, i - 9), i + 1);
-        const avg = slice.reduce((acc, x) => acc + x.close, 0) / slice.length;
+        const val = c[key];
+        if (val == null || val <= 0) return;
         const x = padLeft + i * stepX + stepX * 0.5;
-        const y = toY(avg);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const y = toY(val);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
       });
-      ctx.strokeStyle = '#ffbc00';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = maColors[idx];
+      ctx.lineWidth = idx === 2 ? 1.85 : 1.35;
       ctx.stroke();
+    });
+
+    // 7. Volume Moving Average Curve (Gold #f0b90b like reference image)
+    ctx.beginPath();
+    candles.forEach((c, i) => {
+      const vma = c.volMa || c.volume;
+      const x = padLeft + i * stepX + stepX * 0.5;
+      const y = toVolY(vma);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#f0b90b';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+
+    // 8. High & Low Price Callout Leader Lines ("─── 87,395" and "62,006 ───" matching reference image!)
+    const curClose = lastC.close || 1;
+    ctx.font = `600 ${isDetail ? '11.5px' : '11px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.strokeStyle = '#848e9c';
+    ctx.fillStyle = '#eaecef';
+    ctx.lineWidth = 1;
+
+    // Highest Leader Line
+    const hx = Math.round(padLeft + highIdx * stepX + stepX * 0.5);
+    const hy = Math.round(Math.max(priceTop + 10, toY(maxHigh))) + 0.5;
+    const highDir = hx > padLeft + plotW * 0.6 ? -1 : 1;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx + highDir * 18, hy);
+    ctx.stroke();
+    ctx.textAlign = highDir === 1 ? 'left' : 'right';
+    ctx.fillText(fmtNum(maxHigh), hx + highDir * 21, hy + 3.5);
+
+    // Lowest Leader Line
+    const lxPos = Math.round(padLeft + lowIdx * stepX + stepX * 0.5);
+    const lyPos = Math.round(Math.min(dateTop - 8, toY(minLow))) + 0.5;
+    const lowDir = lxPos > padLeft + plotW * 0.6 ? -1 : 1;
+    ctx.beginPath();
+    ctx.moveTo(lxPos, lyPos);
+    ctx.lineTo(lxPos + lowDir * 18, lyPos);
+    ctx.stroke();
+    ctx.textAlign = lowDir === 1 ? 'left' : 'right';
+    ctx.fillText(fmtNum(minLow), lxPos + lowDir * 21, lyPos + 3.5);
+
+    // 9. Floating Right Y-Axis Price Labels (Muted #848e9c, no border line)
+    ctx.fillStyle = '#848e9c';
+    ctx.font = `500 ${isDetail ? '11px' : '10.5px'} -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'right';
+    const axisRightX = w - 8;
+    const lastX = padLeft + (candles.length - 1) * stepX + stepX * 0.5;
+    const lastY = Math.max(priceTop + 14, Math.min(dateTop - 14, toY(curClose)));
+
+    for (let r = 1; r <= gridRows; r++) {
+      const ratio = r / (gridRows + 1);
+      const gy = priceTop + priceH * ratio;
+      const pVal = Math.round(paddedMaxP - pRange * ratio);
+      if (Math.abs(gy - lastY) > 18) {
+        ctx.fillText(fmtNum(pVal), axisRightX, gy + 3.5);
+      }
     }
 
-    // High / Low price labels on right
-    ctx.font = '600 9.5px sans-serif';
-    ctx.fillStyle = 'rgba(248, 113, 113, 0.85)';
+    // Current Price Horizontal Dashed Line & Rounded Pill Badge on Right Axis (Exact match to "62,704.00" in reference image)
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(234, 236, 239, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(lastX, Math.round(lastY) + 0.5);
+    ctx.lineTo(w - padRight + 4, Math.round(lastY) + 0.5);
+    ctx.stroke();
+    ctx.restore();
+
+    const pillW = padRight - 6;
+    const pillH = isDetail ? 22 : 20;
+    const pillX = w - padRight + 3;
+    const pillY = Math.max(priceTop + 2, Math.min(dateTop - pillH - 2, lastY - pillH / 2));
+
+    ctx.fillStyle = '#131722';
+    ctx.strokeStyle = '#eaecef';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+    } else {
+      ctx.rect(pillX, pillY, pillW, pillH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${isDetail ? '11px' : '10.5px'} -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(fmtNum(curClose), pillX + pillW / 2, pillY + pillH / 2 + 3.8);
+
+    // 10. Right Volume Axis Labels ("44.3K", "4.7K")
+    ctx.fillStyle = '#848e9c';
+    ctx.font = `500 ${isDetail ? '10.5px' : '10px'} -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`고 ${fmtNum(maxP)}`, w - 6, 12);
-    ctx.fillStyle = 'rgba(96, 165, 250, 0.85)';
-    ctx.fillText(`저 ${fmtNum(minP)}`, w - 6, h - 3);
+    ctx.fillText(fmtVolK(maxVol), axisRightX, volTop + 12);
+    ctx.fillText(fmtVolK(minVol > 0 ? minVol : maxVol * 0.1), axisRightX, volTop + volH - 2);
+
+    // 11. Interactive Crosshair & Readout for Detail Modal
+    if (isDetail) {
+      const targetIdx = hoverIdx >= 0 && hoverIdx < candles.length ? hoverIdx : candles.length - 1;
+      const hc = candles[targetIdx];
+      const hPrev = targetIdx > 0 ? candles[targetIdx - 1] : hc;
+      const hChg = hPrev.close > 0 ? (((hc.close - hPrev.close) / hPrev.close) * 100).toFixed(2) : '0.00';
+
+      const readoutEl = document.getElementById('hoverOhlcText');
+      if (readoutEl && hc) {
+        readoutEl.innerHTML = `
+          <b style="color:#eaecef;">${hc.date}</b> &nbsp;|&nbsp;
+          시가 <b>${fmtNum(hc.open)}</b> ·
+          고가 <b class="up-text">${fmtNum(hc.high)}</b> ·
+          저가 <b class="dn-text">${fmtNum(hc.low)}</b> ·
+          종가 <b style="color:#fff;">${fmtNum(hc.close)}원 (${hChg >= 0 ? '+' : ''}${hChg}%)</b> &nbsp;|&nbsp;
+          거래량 <b>${fmtNum(hc.volume)}</b>
+        `;
+      }
+
+      if (hoverIdx >= 0 && hoverIdx < candles.length) {
+        const chX = padLeft + hoverIdx * stepX + stepX * 0.5;
+        const chY = toY(hc.close);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(234, 236, 239, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(chX, priceTop);
+        ctx.lineTo(chX, volTop + volH);
+        ctx.moveTo(padLeft, chY);
+        ctx.lineTo(w - padRight, chY);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#f0b90b';
+        ctx.beginPath();
+        ctx.arc(chX, chY, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   // Toggle ETF in Compare/Portfolio Basket
@@ -600,9 +1788,50 @@
   }
 
   // ==================== DETAIL INTERACTIVE CHART MODAL ====================
-  async function openDetailModal(code, tf = currentTimeframe) {
+  function updateModalPastControls() {
+    if (!activeModalData || !activeModalData.etf) return;
+    const tf = activeModalData.timeframe || activeModalTf;
+    const full = getFullHistoryForEtf(activeModalData.etf, tf);
+    const total = full.length;
+    const winBars = getBarCount(tf, activeModalYears);
+    const maxOffset = winBars >= total ? 0 : Math.max(0, total - Math.max(12, Math.min(total, winBars)));
+    modalOffsetBars = Math.max(0, Math.min(maxOffset, modalOffsetBars));
+
+    const endIdx = total - modalOffsetBars;
+    const startIdx = winBars >= total ? 0 : Math.max(0, endIdx - winBars);
+    const visibleCandles = full.slice(startIdx, endIdx);
+    activeModalData.candles = visibleCandles;
+
+    const slider = document.getElementById('modalPastSlider');
+    if (slider) {
+      slider.max = String(maxOffset);
+      slider.value = String(Math.max(0, maxOffset - modalOffsetBars));
+      slider.disabled = maxOffset === 0;
+    }
+
+    const rangeEl = document.getElementById('modalWindowDateRange');
+    if (rangeEl && visibleCandles.length > 0) {
+      const dStart = (visibleCandles[0].date || '').replace(/-/g, '/');
+      const dEnd = (visibleCandles[visibleCandles.length - 1].date || '').replace(/-/g, '/');
+      rangeEl.textContent = modalOffsetBars === 0
+        ? `${dStart} ~ ${dEnd} (최신 실시간)`
+        : `${dStart} ~ ${dEnd} (과거 -${modalOffsetBars}봉)`;
+    }
+  }
+
+  function setModalOffset(nextOffset) {
+    if (!activeModalData || !activeModalData.etf) return;
+    modalOffsetBars = Math.max(0, Math.round(nextOffset));
+    modalHoverIndex = -1;
+    updateModalPastControls();
+    drawDetailInteractiveChart();
+  }
+
+  async function openDetailModal(code, tf = activeModalTf, years = activeModalYears, offsetBars = 0) {
     activeModalCode = code;
     activeModalTf = tf;
+    activeModalYears = Number(years) || 1;
+    modalOffsetBars = Math.max(0, Number(offsetBars) || 0);
     modalHoverIndex = -1;
 
     const modal = document.getElementById('detailModal');
@@ -611,8 +1840,30 @@
     document.querySelectorAll('#modalTfGroup button').forEach(b => {
       b.classList.toggle('active', b.dataset.tf === tf);
     });
+    document.querySelectorAll('#modalYearsGroup button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.years) === activeModalYears);
+    });
 
-    const count = tf === 'month' ? 60 : 90;
+    const isDay = tf === 'day';
+    if (isDay) {
+      await ensureRealDailyCandlesLoaded();
+    }
+
+    const maLabels = isDay ? ['21', '50', '150', '200'] : ['12', '20', '30', '40'];
+    const volLabel = isDay ? '50' : '10';
+    const modalMaLegend = document.getElementById('modalMaLegend');
+    if (modalMaLegend) {
+      modalMaLegend.innerHTML = `
+        <b>종가 단순</b>
+        <span style="color:#d946ef; font-weight:800;">${maLabels[0]}</span>
+        <span style="color:#0284c7; font-weight:800;">${maLabels[1]}</span>
+        <span style="color:#eab308; font-weight:800;">${maLabels[2]}</span>
+        <span style="color:#6366f1; font-weight:800;">${maLabels[3]}</span>
+        &nbsp;|&nbsp;
+        <b>거래량 단순</b> <span style="color:#14b8a6; font-weight:800;">${volLabel}</span>
+      `;
+    }
+
     const foundEtf = allEtfs.find(x => x.code === code) || {
       code,
       name: `ETF (${code})`,
@@ -630,30 +1881,46 @@
       desc: 'KB국민은행 퇴직연금 ETF'
     };
 
-    // 1. Instant client-side 90-bar chart rendering (Works 100% standalone on Firebase / GitHub Pages)
-    if (window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.generateSyntheticCandles) {
-      const rawCandles = window.KB_ETF_CATALOG.generateSyntheticCandles(foundEtf, tf, count);
-      const indicators = computeClientCandleIndicators(rawCandles);
-      activeModalData = {
-        source: 'client-catalog',
-        timeframe: tf,
-        etf: foundEtf,
-        ...indicators
-      };
-      renderDetailModalContent(activeModalData);
-    }
+    // 1. Instant real KRX chart rendering from full history
+    const fullHistory = getFullHistoryForEtf(foundEtf, tf);
+    const visibleCandles = getCandlesForEtf(foundEtf, tf, activeModalYears, modalOffsetBars);
+    const indicators = computeClientCandleIndicators(visibleCandles, tf);
+    const weinstein = foundEtf.weinstein || (
+      window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage
+        ? window.KB_ETF_CATALOG.analyzeWeinsteinStage(foundEtf, fullHistory)
+        : null
+    );
+    activeModalData = {
+      source: 'live-naver',
+      timeframe: tf,
+      years: activeModalYears,
+      etf: foundEtf,
+      weinstein,
+      ...indicators
+    };
+    updateModalPastControls();
+    renderDetailModalContent(activeModalData);
 
-    // 2. Optional live enrichment if running on local server
+    // 2. Live real-time Naver JSONP refresh for the opened ETF
     try {
-      const res = await fetch(`/api/kb-etf/chart?code=${encodeURIComponent(code)}&timeframe=${encodeURIComponent(tf)}&count=${count}`);
-      if (res.ok) {
-        const data = await res.json();
-        activeModalData = data;
-        renderDetailModalContent(data);
+      const updated = await fetchLiveFchartForCode(code, tf, 900);
+      if (updated && activeModalCode === code && activeModalTf === tf) {
+        const refreshedFull = getFullHistoryForEtf(foundEtf, tf);
+        const refreshedVisible = getCandlesForEtf(foundEtf, tf, activeModalYears, modalOffsetBars);
+        const refreshedInd = computeClientCandleIndicators(refreshedVisible, tf);
+        if (window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage && tf === 'week') {
+          foundEtf.weinstein = window.KB_ETF_CATALOG.analyzeWeinsteinStage(foundEtf, refreshedFull);
+        }
+        activeModalData = {
+          ...activeModalData,
+          source: 'live-naver',
+          weinstein: foundEtf.weinstein,
+          ...refreshedInd
+        };
+        updateModalPastControls();
+        renderDetailModalContent(activeModalData);
       }
-    } catch (err) {
-      // Static hosting (Firebase / GitHub Pages) - already rendered via client-side engine!
-    }
+    } catch (err) {}
   }
 
   function updateModalCompareButton(code) {
@@ -664,16 +1931,22 @@
   }
 
   function renderDetailModalContent(data) {
-    const { etf, candles, high20, low20, atr14, rsi14, ma20, ma60, source } = data;
+    const { etf, candles, high20, low20, atr14, rsi14, ma20, ma30, ma60, source } = data;
+    const w = data.weinstein || etf.weinstein || (
+      window.KB_ETF_CATALOG && window.KB_ETF_CATALOG.analyzeWeinsteinStage
+        ? window.KB_ETF_CATALOG.analyzeWeinsteinStage(etf, candles)
+        : null
+    );
     const assetLabel = etf.assetClass === 'SAFE'
       ? '🟢 안전자산 (퇴직연금 100% 편입 가능)'
       : '🟠 위험자산 (퇴직연금 최대 70% 한도)';
 
     document.getElementById('modalBadges').innerHTML = `
+      ${w ? `<span class="stage-badge stage-${w.stage}" style="font-size:11.5px; padding:3px 8px;">${w.stageBadge}</span>` : ''}
       <span class="mgr-badge mgr-${etf.manager}">${etf.manager}</span>
       <span class="asset-badge ${etf.assetClass}">${assetLabel}</span>
       <span class="mgr-badge mgr-OTHER">${etf.category}</span>
-      <span style="font-size:11.5px; color:#94a3b8;">${source === 'live-naver' ? '🟢 네이버 금융 실제 시세' : '⚡ 표준 모델 시세'}</span>
+      <span style="font-size:11.5px; color:#34d399; font-weight:700;">🟢 KRX/네이버 금융 실제 차트 &amp; 실시간 시세 연동</span>
     `;
 
     document.getElementById('modalEtfTitle').innerHTML = `
@@ -687,6 +1960,76 @@
     document.getElementById('linkNaverFinance').href = `https://finance.naver.com/item/main.naver?code=${etf.code}`;
     document.getElementById('linkDaumFinance').href = `https://finance.daum.net/quotes/A${etf.code}`;
     updateModalCompareButton(etf.code);
+
+    // Populate Stan Weinstein 4-Stage Precision Diagnosis Box
+    const wBox = document.getElementById('modalWeinsteinBox');
+    if (wBox && w) {
+      const rsColor = w.mansfieldRS >= 0 ? '#34d399' : '#f87171';
+      const distColor = w.distFromMa30Pct >= 0 ? '#fde047' : '#60a5fa';
+      wBox.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid #1e293b; padding-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="stage-badge stage-${w.stage}" style="font-size:12px; padding:3px 9px;">${w.stageBadge}</span>
+            <strong style="font-size:14.5px; color:#f8fafc;">${w.stageNameFull}</strong>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:12px; color:#94a3b8;">와인스타인 점수: <b style="color:#ffbc00; font-size:14px;">${w.weinsteinScore}점</b>/100</span>
+            <span style="background:#1e293b; border:1px solid #334155; color:#fde047; font-size:11.5px; font-weight:800; padding:3px 8px; border-radius:6px;">${w.actionSignal}</span>
+          </div>
+        </div>
+
+        <div class="weinstein-check-grid">
+          <div class="w-check-item">
+            <div class="w-lbl">① 30주(중기) 이평선 &amp; 기울기</div>
+            <div class="w-val">
+              <span style="color:#ffbc00;">${fmtNum(w.ma30)}원</span>
+              <small style="color:${distColor}; margin-left:4px;">(${w.ma30SlopeLabel} · 이격 ${fmtPct(w.distFromMa30Pct, 1)})</small>
+            </div>
+          </div>
+          <div class="w-check-item">
+            <div class="w-lbl">② 돌파 저항선 / 손절 지지선</div>
+            <div class="w-val">
+              <span style="color:#34d399;">${fmtNum(w.resistancePrice)}</span> /
+              <span style="color:#fb7185;">${fmtNum(w.stopLossPrice)}원</span>
+            </div>
+          </div>
+          <div class="w-check-item">
+            <div class="w-lbl">③ 맨스필드 상대강도 (RS)</div>
+            <div class="w-val" style="color:${rsColor};">
+              ${w.mansfieldRS >= 0 ? '+' : ''}${w.mansfieldRS}
+              <small style="color:#94a3b8; font-weight:600;">(${w.mansfieldRS >= 0 ? '시장 상회 강세 ✅' : '시장 하회 약세 ⚠️'})</small>
+            </div>
+          </div>
+          <div class="w-check-item">
+            <div class="w-lbl">④ 돌파/최근 거래량 배수</div>
+            <div class="w-val" style="color:${w.volSurgeRatio >= 140 ? '#fde047' : '#cbd5e1'};">
+              평균 대비 ${w.volSurgeRatio}%
+              <small style="color:#94a3b8; font-weight:600;">(${w.volSurgeRatio >= 140 ? '수급 집중 🔥' : '보통'})</small>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#090d16; border-left:3px solid #ffbc00; border-radius:6px; padding:8px 11px; font-size:12.5px; color:#e2e8f0; line-height:1.55;">
+          <b style="color:#ffbc00;">스탠 와인스타인 퇴직연금 실전 지침:</b> ${w.pensionAction}
+        </div>
+      `;
+    }
+
+    const modalCompareBox = document.getElementById('modalClusterCompareBox');
+    if (modalCompareBox) {
+      modalCompareBox.innerHTML = buildPeerComparisonHtml(etf);
+      modalCompareBox.querySelectorAll('.peer-row[data-peer-code]').forEach(row => {
+        row.addEventListener('click', () => {
+          const targetCode = row.dataset.peerCode;
+          if (targetCode && targetCode !== etf.code) {
+            openDetailModal(targetCode, activeModalTf, activeModalYears, 0);
+          }
+        });
+      });
+    }
+
+    const isDay = (data.timeframe || activeModalTf) === 'day';
+    const lastC = candles && candles.length ? candles[candles.length - 1] : {};
 
     document.getElementById('modalStatsGrid').innerHTML = `
       <div class="detail-stat-card">
@@ -716,9 +2059,12 @@
         </div>
       </div>
       <div class="detail-stat-card">
-        <div class="d-lbl">이동평균선 (MA20 / MA60)</div>
-        <div class="d-val">
-          <span style="color:#ffbc00;">${fmtNum(ma20)}</span> / <span style="color:#a855f7;">${fmtNum(ma60)}</span>
+        <div class="d-lbl">${isDay ? '일봉 이평 (21 / 50 / 150 / 200)' : '주봉 이평 (12 / 20 / 30 / 40)'}</div>
+        <div class="d-val" style="font-size:12.5px;">
+          <span style="color:#e879f9;">${fmtNum(lastC.ma1)}</span> ·
+          <span style="color:#38bdf8;">${fmtNum(lastC.ma2 || ma20)}</span> ·
+          <span style="color:#facc15;">${fmtNum(lastC.ma3 || ma30)}</span> ·
+          <span style="color:#818cf8;">${fmtNum(lastC.ma4 || ma60)}</span>
         </div>
       </div>
       <div class="detail-stat-card">
@@ -736,168 +2082,17 @@
     if (!activeModalData || !activeModalData.candles) return;
     const canvas = document.getElementById('detailChartCanvas');
     const candles = activeModalData.candles;
-    if (candles.length === 0) return;
+    if (!canvas || candles.length === 0) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    const w = rect.width || 1000;
-    const h = rect.height || 410;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-
-    ctx.clearRect(0, 0, w, h);
-
-    const padLeft = 16;
-    const padRight = 74;
-    const padTop = 20;
-    const priceH = Math.round(h * 0.68);
-    const volTop = padTop + priceH + 18;
-    const volH = h - volTop - 26;
-    const plotW = w - padLeft - padRight;
-
-    let minP = Infinity;
-    let maxP = -Infinity;
-    let maxVol = 1;
-    for (const c of candles) {
-      if (c.low < minP) minP = c.low;
-      if (c.high > maxP) maxP = c.high;
-      if (c.ma60 && c.ma60 < minP) minP = c.ma60;
-      if (c.ma60 && c.ma60 > maxP) maxP = c.ma60;
-      if (c.volume > maxVol) maxVol = c.volume;
-    }
-    if (maxP <= minP) maxP = minP + 10;
-    const pRange = maxP - minP;
-    const toY = (val) => padTop + priceH - ((val - minP) / pRange) * priceH;
-    const stepX = plotW / candles.length;
-
-    // Price horizontal grid & right axis labels
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-    ctx.lineWidth = 1;
-    ctx.font = '11px monospace';
-    ctx.fillStyle = '#94a3b8';
-    ctx.textAlign = 'left';
-
-    for (let i = 0; i <= 4; i++) {
-      const ratio = i / 4;
-      const gy = padTop + priceH * ratio;
-      const pVal = Math.round(maxP - pRange * ratio);
-      ctx.beginPath();
-      ctx.moveTo(padLeft, gy);
-      ctx.lineTo(w - padRight, gy);
-      ctx.stroke();
-      ctx.fillText(fmtNum(pVal), w - padRight + 6, gy + 4);
-    }
-
-    // 20-bar High/Low channel dashed lines
-    if (activeModalData.high20) {
-      const hy = toY(activeModalData.high20);
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
-      ctx.beginPath();
-      ctx.moveTo(padLeft, hy);
-      ctx.lineTo(w - padRight, hy);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Candles & Volume bars
-    const barW = Math.max(2.5, Math.min(10, stepX * 0.7));
-    candles.forEach((c, i) => {
-      const cx = padLeft + i * stepX + stepX * 0.5;
-      const isUp = c.close >= c.open;
-      const color = isUp ? '#ef4444' : '#3b82f6';
-
-      // Wick
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(cx, toY(c.high));
-      ctx.lineTo(cx, toY(c.low));
-      ctx.stroke();
-
-      // Body
-      const yO = toY(c.open);
-      const yC = toY(c.close);
-      const top = Math.min(yO, yC);
-      const bh = Math.max(1.5, Math.abs(yC - yO));
-      ctx.fillStyle = color;
-      ctx.fillRect(cx - barW / 2, top, barW, bh);
-
-      // Volume bar
-      const vh = (c.volume / maxVol) * volH;
-      ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.45)' : 'rgba(59, 130, 246, 0.45)';
-      ctx.fillRect(cx - barW / 2, volTop + volH - vh, barW, vh);
-
-      // Date X-axis labels
-      if (i % 15 === 0 || i === candles.length - 1) {
-        ctx.fillStyle = '#64748b';
-        ctx.font = '10.5px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(c.date.slice(2), cx, h - 6);
-      }
+    drawMtsChart(canvas, candles, {
+      etf: activeModalData.etf,
+      timeframe: activeModalData.timeframe || activeModalTf,
+      years: activeModalData.years || activeModalYears,
+      style: currentChartStyle,
+      weinstein: activeModalData.weinstein,
+      isDetail: true,
+      hoverIndex: modalHoverIndex
     });
-
-    // Draw MA5, MA20, MA60
-    const drawMA = (key, color, width) => {
-      ctx.beginPath();
-      candles.forEach((c, i) => {
-        const val = c[key] || c.close;
-        const x = padLeft + i * stepX + stepX * 0.5;
-        const y = toY(val);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.stroke();
-    };
-    drawMA('ma60', '#a855f7', 1.5);
-    drawMA('ma20', '#ffbc00', 2.0);
-    drawMA('ma5', '#38bdf8', 1.3);
-
-    // Crosshair if hovering
-    const targetIdx = modalHoverIndex >= 0 && modalHoverIndex < candles.length
-      ? modalHoverIndex
-      : candles.length - 1;
-    const hc = candles[targetIdx];
-    const prevC = targetIdx > 0 ? candles[targetIdx - 1] : hc;
-    const chgPct = prevC.close > 0 ? (((hc.close - prevC.close) / prevC.close) * 100).toFixed(2) : '0.00';
-
-    const readoutEl = document.getElementById('hoverOhlcText');
-    if (readoutEl && hc) {
-      readoutEl.innerHTML = `
-        <b style="color:#f8fafc;">📅 ${hc.date}</b> &nbsp;|&nbsp;
-        시가 <b>${fmtNum(hc.open)}</b> ·
-        고가 <b class="up-text">${fmtNum(hc.high)}</b> ·
-        저가 <b class="dn-text">${fmtNum(hc.low)}</b> ·
-        종가 <b style="color:#fff;">${fmtNum(hc.close)}원 (${chgPct >= 0 ? '+' : ''}${chgPct}%)</b> &nbsp;|&nbsp;
-        거래량 <b>${fmtNum(hc.volume)}</b> &nbsp;|&nbsp;
-        <span style="color:#ffbc00;">MA20: ${fmtNum(hc.ma20)}</span>
-      `;
-    }
-
-    if (modalHoverIndex >= 0 && modalHoverIndex < candles.length) {
-      const hx = padLeft + modalHoverIndex * stepX + stepX * 0.5;
-      const hy = toY(hc.close);
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.beginPath();
-      ctx.moveTo(hx, padTop);
-      ctx.lineTo(hx, volTop + volH);
-      ctx.moveTo(padLeft, hy);
-      ctx.lineTo(w - padRight, hy);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = '#ffbc00';
-      ctx.beginPath();
-      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
   // ==================== COMPARE & 70:30 PENSION PORTFOLIO SIMULATOR ====================
@@ -1132,10 +2327,40 @@
   }
 
   // ==================== EVENT LISTENERS ====================
+  const btnToggleCandlePalette = document.getElementById('btnToggleCandlePalette');
+  if (btnToggleCandlePalette) {
+    btnToggleCandlePalette.addEventListener('click', () => {
+      candlePalette = candlePalette === 'global' ? 'kr' : 'global';
+      btnToggleCandlePalette.textContent = candlePalette === 'global'
+        ? '캔들: 초록/빨강'
+        : '캔들: 빨강/파랑';
+      applyFiltersAndRender();
+      if (document.getElementById('detailModal')?.classList.contains('open')) {
+        drawDetailInteractiveChart();
+      }
+    });
+  }
+
+  const elDedupModeGroup = document.getElementById('dedupModeGroup');
+  if (elDedupModeGroup) {
+    elDedupModeGroup.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        elDedupModeGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        dedupMode = btn.dataset.dedup || 'LEADER';
+        singleActiveIndex = 0;
+        showAllCards = false;
+        updateStageTabCounts();
+        applyFiltersAndRender();
+      });
+    });
+  }
+
   elSearchInput.addEventListener('input', () => {
     searchQuery = elSearchInput.value;
     elBtnClearSearch.style.display = searchQuery ? 'block' : 'none';
     showAllCards = false;
+    singleActiveIndex = 0;
     applyFiltersAndRender();
   });
 
@@ -1143,27 +2368,115 @@
     elSearchInput.value = '';
     searchQuery = '';
     elBtnClearSearch.style.display = 'none';
+    singleActiveIndex = 0;
     applyFiltersAndRender();
   });
 
-  elAssetTabs.querySelectorAll('.asset-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      elAssetTabs.querySelectorAll('.asset-tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      currentAssetTab = tab.dataset.asset;
-      showAllCards = false;
+  if (elAssetTabs) {
+    elAssetTabs.querySelectorAll('.asset-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        elAssetTabs.querySelectorAll('.asset-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentAssetTab = tab.dataset.asset;
+        showAllCards = false;
+        singleActiveIndex = 0;
+        applyFiltersAndRender();
+      });
+    });
+  }
+
+  if (elWeinsteinTabs) {
+    elWeinsteinTabs.querySelectorAll('.stage-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        elWeinsteinTabs.querySelectorAll('.stage-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentStage = tab.dataset.stage;
+        showAllCards = false;
+        singleActiveIndex = 0;
+        applyFiltersAndRender();
+      });
+    });
+  }
+
+  // Stan Weinstein 4-Stage Guide Modal
+  const btnOpenWeinsteinGuide = document.getElementById('btnOpenWeinsteinGuide');
+  const btnCloseWeinsteinGuide = document.getElementById('btnCloseWeinsteinGuide');
+  if (btnOpenWeinsteinGuide) {
+    btnOpenWeinsteinGuide.addEventListener('click', () => {
+      const m = document.getElementById('weinsteinGuideModal');
+      if (m) m.classList.add('open');
+    });
+  }
+  if (btnCloseWeinsteinGuide) {
+    btnCloseWeinsteinGuide.addEventListener('click', () => {
+      const m = document.getElementById('weinsteinGuideModal');
+      if (m) m.classList.remove('open');
+    });
+  }
+
+  const btnRealtimeRefresh = document.getElementById('btnRealtimeRefresh');
+  if (btnRealtimeRefresh) {
+    btnRealtimeRefresh.addEventListener('click', () => {
+      syncRealtimeNaverData(true);
+    });
+  }
+
+  elTimeframeGroup.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      elTimeframeGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentTimeframe = btn.dataset.tf;
+      gridOffsetBars = 0;
+      if (currentTimeframe === 'day') {
+        await ensureRealDailyCandlesLoaded();
+      }
+      updateMaLegendText(currentTimeframe);
       applyFiltersAndRender();
     });
   });
 
-  elTimeframeGroup.querySelectorAll('button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      elTimeframeGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentTimeframe = btn.dataset.tf;
-      loadEtfList(currentTimeframe);
+  if (elPeriodYearsGroup) {
+    elPeriodYearsGroup.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        elPeriodYearsGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentYears = Number(btn.dataset.years) || 1;
+        updateMaLegendText(currentTimeframe);
+        applyFiltersAndRender();
+      });
     });
-  });
+  }
+
+  // Main Grid Past Chart Navigation Buttons (◀ 과거 / 현재 / 최근 ▶)
+  const btnGridPast = document.getElementById('btnGridPast');
+  const btnGridNow = document.getElementById('btnGridNow');
+  const btnGridFuture = document.getElementById('btnGridFuture');
+
+  function getGridStepBars() {
+    return currentTimeframe === 'day' ? 60 : currentTimeframe === 'week' ? 13 : 6;
+  }
+
+  if (btnGridPast) {
+    btnGridPast.addEventListener('click', () => {
+      gridOffsetBars += getGridStepBars();
+      updateMaLegendText(currentTimeframe);
+      applyFiltersAndRender();
+    });
+  }
+  if (btnGridNow) {
+    btnGridNow.addEventListener('click', () => {
+      gridOffsetBars = 0;
+      updateMaLegendText(currentTimeframe);
+      applyFiltersAndRender();
+    });
+  }
+  if (btnGridFuture) {
+    btnGridFuture.addEventListener('click', () => {
+      gridOffsetBars = Math.max(0, gridOffsetBars - getGridStepBars());
+      updateMaLegendText(currentTimeframe);
+      applyFiltersAndRender();
+    });
+  }
 
   elChartStyleGroup.querySelectorAll('button').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1179,11 +2492,69 @@
       elGridColsGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       currentGridCols = Number(btn.dataset.cols);
-      elGrid.classList.remove('cols-2', 'cols-3', 'cols-4', 'cols-6');
+      elGrid.classList.remove('cols-1', 'cols-10', 'cols-2', 'cols-3', 'cols-4', 'cols-6');
       elGrid.classList.add(`cols-${currentGridCols}`);
       applyFiltersAndRender();
     });
   });
+
+  // 1열 1행 (한 화면에 1개 보기) 이전/다음/드롭다운/키보드 이벤트
+  const btnSinglePrev = document.getElementById('btnSinglePrev');
+  const btnSingleNext = document.getElementById('btnSingleNext');
+  const singleSelectEtf = document.getElementById('singleSelectEtf');
+
+  if (btnSinglePrev) {
+    btnSinglePrev.addEventListener('click', () => stepSingleEtf(-1));
+  }
+  if (btnSingleNext) {
+    btnSingleNext.addEventListener('click', () => stepSingleEtf(1));
+  }
+  if (singleSelectEtf) {
+    singleSelectEtf.addEventListener('change', () => {
+      singleActiveIndex = Number(singleSelectEtf.value) || 0;
+      applyFiltersAndRender();
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement === elSearchInput) return;
+    if (document.getElementById('detailModal')?.classList.contains('open')) return;
+    if (currentGridCols === 1) {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepSingleEtf(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepSingleEtf(1);
+      }
+    }
+  });
+
+  // Collapsible Filter Drawer Toggle
+  const elFilterDrawer = document.getElementById('filterDrawer');
+  const elBtnToggleDrawer = document.getElementById('btnToggleFilterDrawer');
+  const elFilterArrow = document.getElementById('filterToggleArrow');
+  const elBtnCollapseBottom = document.getElementById('btnCollapseDrawerBottom');
+
+  function setDrawerOpen(isOpen) {
+    if (!elFilterDrawer || !elBtnToggleDrawer) return;
+    elFilterDrawer.classList.toggle('open', isOpen);
+    elBtnToggleDrawer.classList.toggle('open', isOpen);
+    if (elFilterArrow) elFilterArrow.textContent = isOpen ? '▴' : '▾';
+  }
+
+  if (elBtnToggleDrawer) {
+    elBtnToggleDrawer.addEventListener('click', () => {
+      const next = !elFilterDrawer.classList.contains('open');
+      setDrawerOpen(next);
+    });
+  }
+
+  if (elBtnCollapseBottom) {
+    elBtnCollapseBottom.addEventListener('click', () => {
+      setDrawerOpen(false);
+    });
+  }
 
   elSortSelect.addEventListener('change', () => {
     currentSort = elSortSelect.value;
@@ -1203,10 +2574,56 @@
   document.querySelectorAll('#modalTfGroup button').forEach(btn => {
     btn.addEventListener('click', () => {
       if (activeModalCode) {
-        openDetailModal(activeModalCode, btn.dataset.tf);
+        openDetailModal(activeModalCode, btn.dataset.tf, activeModalYears, 0);
       }
     });
   });
+
+  document.querySelectorAll('#modalYearsGroup button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (activeModalCode) {
+        openDetailModal(activeModalCode, activeModalTf, Number(btn.dataset.years) || 1, modalOffsetBars);
+      }
+    });
+  });
+
+  // Detail Modal Past Navigation Buttons & Slider
+  function getModalStep3M() {
+    return activeModalTf === 'day' ? 60 : activeModalTf === 'week' ? 13 : 3;
+  }
+  function getModalStep1Y() {
+    return activeModalTf === 'day' ? 240 : activeModalTf === 'week' ? 52 : 12;
+  }
+
+  const btnModalOldest = document.getElementById('btnModalOldest');
+  const btnModalBack1Y = document.getElementById('btnModalBack1Y');
+  const btnModalBack3M = document.getElementById('btnModalBack3M');
+  const btnModalFwd3M = document.getElementById('btnModalFwd3M');
+  const btnModalLatest = document.getElementById('btnModalLatest');
+  const modalPastSlider = document.getElementById('modalPastSlider');
+
+  if (btnModalOldest) {
+    btnModalOldest.addEventListener('click', () => setModalOffset(99999));
+  }
+  if (btnModalBack1Y) {
+    btnModalBack1Y.addEventListener('click', () => setModalOffset(modalOffsetBars + getModalStep1Y()));
+  }
+  if (btnModalBack3M) {
+    btnModalBack3M.addEventListener('click', () => setModalOffset(modalOffsetBars + getModalStep3M()));
+  }
+  if (btnModalFwd3M) {
+    btnModalFwd3M.addEventListener('click', () => setModalOffset(modalOffsetBars - getModalStep3M()));
+  }
+  if (btnModalLatest) {
+    btnModalLatest.addEventListener('click', () => setModalOffset(0));
+  }
+  if (modalPastSlider) {
+    modalPastSlider.addEventListener('input', () => {
+      const maxOff = Number(modalPastSlider.max) || 0;
+      const val = Number(modalPastSlider.value) || 0;
+      setModalOffset(maxOff - val);
+    });
+  }
 
   document.getElementById('btnModalToggleCompare').addEventListener('click', () => {
     if (activeModalCode) {
@@ -1215,11 +2632,23 @@
   });
 
   const detailCanvas = document.getElementById('detailChartCanvas');
+  let isDraggingModalChart = false;
+  let dragStartX = 0;
+  let dragStartOffset = 0;
+
   function handleDetailPointer(clientX) {
     if (!activeModalData || !activeModalData.candles) return;
     const rect = detailCanvas.getBoundingClientRect();
+    if (isDraggingModalChart) {
+      const dx = clientX - dragStartX;
+      const plotW = Math.max(100, rect.width - 84);
+      const barsPerPx = activeModalData.candles.length / plotW;
+      const deltaBars = Math.round(dx * barsPerPx);
+      setModalOffset(dragStartOffset + deltaBars);
+      return;
+    }
     const x = clientX - rect.left;
-    const padLeft = 16;
+    const padLeft = 10;
     const padRight = 74;
     const plotW = rect.width - padLeft - padRight;
     const len = activeModalData.candles.length;
@@ -1230,31 +2659,76 @@
     }
   }
 
+  detailCanvas.addEventListener('mousedown', (e) => {
+    isDraggingModalChart = true;
+    dragStartX = e.clientX;
+    dragStartOffset = modalOffsetBars;
+    detailCanvas.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mouseup', () => {
+    if (isDraggingModalChart) {
+      isDraggingModalChart = false;
+      detailCanvas.style.cursor = 'crosshair';
+    }
+  });
+
+  detailCanvas.addEventListener('wheel', (e) => {
+    if (!activeModalData || !activeModalData.candles) return;
+    e.preventDefault();
+    const step = Math.max(2, Math.round(activeModalData.candles.length * 0.08));
+    if (e.deltaY < 0 || e.deltaX < 0) {
+      setModalOffset(modalOffsetBars + step); // 과거로 이동
+    } else {
+      setModalOffset(modalOffsetBars - step); // 현재로 이동
+    }
+  }, { passive: false });
+
   detailCanvas.addEventListener('mousemove', (e) => handleDetailPointer(e.clientX));
   detailCanvas.addEventListener('touchstart', (e) => {
-    if (e.touches && e.touches[0]) handleDetailPointer(e.touches[0].clientX);
+    if (e.touches && e.touches[0]) {
+      isDraggingModalChart = true;
+      dragStartX = e.touches[0].clientX;
+      dragStartOffset = modalOffsetBars;
+      handleDetailPointer(e.touches[0].clientX);
+    }
   }, { passive: true });
   detailCanvas.addEventListener('touchmove', (e) => {
     if (e.touches && e.touches[0]) handleDetailPointer(e.touches[0].clientX);
   }, { passive: true });
+  detailCanvas.addEventListener('touchend', () => {
+    isDraggingModalChart = false;
+  });
 
   detailCanvas.addEventListener('mouseleave', () => {
+    isDraggingModalChart = false;
     modalHoverIndex = -1;
     drawDetailInteractiveChart();
   });
 
   // Compare Modal Events
-  document.getElementById('btnOpenCompareModal').addEventListener('click', openCompareModal);
-  document.getElementById('btnDockCompare').addEventListener('click', openCompareModal);
-  document.getElementById('btnCloseCompareModal').addEventListener('click', () => {
-    document.getElementById('compareModal').classList.remove('open');
-  });
-  document.getElementById('btnDockClear').addEventListener('click', () => {
-    savedCodes = [];
-    customWeights = {};
-    saveBasket();
-    applyFiltersAndRender();
-  });
+  const btnOpenCompareModal = document.getElementById('btnOpenCompareModal');
+  if (btnOpenCompareModal) {
+    btnOpenCompareModal.addEventListener('click', openCompareModal);
+  }
+  const btnDockCompare = document.getElementById('btnDockCompare');
+  if (btnDockCompare) {
+    btnDockCompare.addEventListener('click', openCompareModal);
+  }
+  const btnCloseCompareModal = document.getElementById('btnCloseCompareModal');
+  if (btnCloseCompareModal) {
+    btnCloseCompareModal.addEventListener('click', () => {
+      document.getElementById('compareModal').classList.remove('open');
+    });
+  }
+  const btnDockClear = document.getElementById('btnDockClear');
+  if (btnDockClear) {
+    btnDockClear.addEventListener('click', () => {
+      savedCodes = [];
+      customWeights = {};
+      saveBasket();
+      applyFiltersAndRender();
+    });
+  }
 
   // Mobile QR Code & PWA Install Modal
   let deferredInstallPrompt = null;
@@ -1327,9 +2801,16 @@
     });
   }
 
-  // Register Service Worker for Mobile PWA
+  // Register dedicated /kb-etf Service Worker & clean up legacy root SW so /1r and /kb-etf are 2 independent apps
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((reg) => {
+        if (reg.scope === location.origin + '/') {
+          reg.unregister();
+        }
+      });
+    }).catch(() => {});
+    navigator.serviceWorker.register('/sw-kb.js', { scope: '/kb-etf' }).catch(() => {});
   }
 
   // Close modals on backdrop click
@@ -1346,5 +2827,6 @@
   });
 
   // Init
-  loadEtfList('day');
+  loadEtfList('week');
+  startAutoMarketSyncTimer();
 })();

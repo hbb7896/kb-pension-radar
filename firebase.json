@@ -9,6 +9,14 @@
     "cleanUrls": true,
     "rewrites": [
       {
+        "source": "/1r",
+        "destination": "/tom-doub.html"
+      },
+      {
+        "source": "/tom-doub",
+        "destination": "/tom-doub.html"
+      },
+      {
         "source": "/kb-etf",
         "destination": "/kb-etf.html"
       }
@@ -19,7 +27,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "public, max-age=300"
+            "value": "no-cache"
           }
         ]
       }

@@ -481,20 +481,43 @@ function fetchNaverEtfChart(code, timeframe = 'day', count = 90) {
   });
 }
 
-function computeCandleIndicators(candles) {
+function computeCandleIndicators(candles, timeframe = 'week') {
   const closes = candles.map(c => c.close);
   const highs = candles.map(c => c.high);
   const lows = candles.map(c => c.low);
+  const vols = candles.map(c => c.volume || 100000);
+
+  const isDay = timeframe === 'day';
+  const p1 = isDay ? 21 : 12;
+  const p2 = isDay ? 50 : 20;
+  const p3 = isDay ? 150 : 30;
+  const p4 = isDay ? 200 : 40;
+  const vp = isDay ? 50 : 10;
 
   // Moving averages per bar
   const enriched = candles.map((c, idx) => {
-    const slice5 = closes.slice(Math.max(0, idx - 4), idx + 1);
-    const slice20 = closes.slice(Math.max(0, idx - 19), idx + 1);
-    const slice60 = closes.slice(Math.max(0, idx - 59), idx + 1);
-    const ma5 = Math.round(slice5.reduce((a, b) => a + b, 0) / slice5.length);
-    const ma20 = Math.round(slice20.reduce((a, b) => a + b, 0) / slice20.length);
-    const ma60 = Math.round(slice60.reduce((a, b) => a + b, 0) / slice60.length);
-    return { ...c, ma5, ma20, ma60 };
+    const avg = (arr, p) => {
+      const s = arr.slice(Math.max(0, idx - p + 1), idx + 1);
+      return Math.round(s.reduce((a, b) => a + b, 0) / s.length);
+    };
+    const ma1 = c.ma1 || avg(closes, p1);
+    const ma2 = c.ma2 || avg(closes, p2);
+    const ma3 = c.ma3 || avg(closes, p3);
+    const ma4 = c.ma4 || avg(closes, p4);
+    const volMa = c.volMa || avg(vols, vp);
+    const ma5 = c.ma5 || avg(closes, 5);
+    return {
+      ...c,
+      ma1,
+      ma2,
+      ma3,
+      ma4,
+      volMa,
+      ma5,
+      ma20: ma2,
+      ma30: ma3,
+      ma60: ma4
+    };
   });
 
   // 20-bar high/low, 14-bar ATR, 14-bar RSI
@@ -551,14 +574,18 @@ const server = http.createServer(async (req, res) => {
 
   // API: KB국민은행 퇴직연금 ETF 전체 리스트 + 미니 차트 데이터 반환
   if (pathname === '/api/kb-etf/list' && req.method === 'GET') {
-    const timeframe = parsedUrl.query.timeframe || 'day';
+    const timeframe = parsedUrl.query.timeframe || 'week';
+    const years = Math.min(3, Math.max(1, Number(parsedUrl.query.years) || 1));
+    const barCount = timeframe === 'day' ? years * 240 : timeframe === 'month' ? years * 12 : years * 52;
     const syncSource = await syncNaverEtfLivePrices();
 
     const items = kbCatalog.KB_PENSION_ETFS.map(etf => {
-      const miniCandles = kbCatalog.generateSyntheticCandles(etf, timeframe, 32);
+      const miniCandles = kbCatalog.generateSyntheticCandles(etf, timeframe, barCount);
+      const weinstein = kbCatalog.analyzeWeinsteinStage(etf, miniCandles);
       return {
         ...etf,
-        miniCandles
+        miniCandles,
+        weinstein
       };
     });
 
@@ -580,8 +607,8 @@ const server = http.createServer(async (req, res) => {
   // API: KB국민은행 퇴직연금 특정 ETF 상세 캔들 차트 + 이동평균선 + 기술적 지표
   if (pathname === '/api/kb-etf/chart' && req.method === 'GET') {
     const code = String(parsedUrl.query.code || '379780').trim();
-    const timeframe = parsedUrl.query.timeframe || 'day';
-    const count = Math.min(180, Math.max(20, Number(parsedUrl.query.count) || 90));
+    const timeframe = parsedUrl.query.timeframe || 'week';
+    const count = Math.min(800, Math.max(12, Number(parsedUrl.query.count) || 52));
     const etf = kbCatalog.KB_PENSION_ETFS.find(x => x.code === code) || {
       code,
       name: `ETF (${code})`,
@@ -609,22 +636,26 @@ const server = http.createServer(async (req, res) => {
           etf.changePct = Number((((latest.close - prev.close) / prev.close) * 100).toFixed(2));
         }
       }
-      const indicators = computeCandleIndicators(rawCandles);
+      const indicators = computeCandleIndicators(rawCandles, timeframe);
+      const weinstein = kbCatalog.analyzeWeinsteinStage(etf, rawCandles);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({
         source: 'live-naver',
         timeframe,
         etf,
+        weinstein,
         ...indicators
       }));
     } catch (err) {
       const fallbackCandles = kbCatalog.generateSyntheticCandles(etf, timeframe, count);
-      const indicators = computeCandleIndicators(fallbackCandles);
+      const indicators = computeCandleIndicators(fallbackCandles, timeframe);
+      const weinstein = kbCatalog.analyzeWeinsteinStage(etf, fallbackCandles);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({
         source: 'catalog-model',
         timeframe,
         etf,
+        weinstein,
         ...indicators
       }));
     }
@@ -696,7 +727,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Static files
-  let filePath = pathname === '/' ? '/index.html' : (pathname === '/kb-etf' ? '/kb-etf.html' : pathname);
+  let filePath = (pathname === '/' || pathname === '/1r')
+    ? '/index.html'
+    : (pathname === '/kb-etf' ? '/kb-etf.html' : pathname);
   const fullPath = path.join(__dirname, 'public', filePath);
 
   if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {

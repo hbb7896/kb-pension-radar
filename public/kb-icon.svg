@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="kbBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141c2e"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="kbGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffd633"/>
+      <stop offset="50%" stop-color="#ffbc00"/>
+      <stop offset="100%" stop-color="#e09e00"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded App Tile Background -->
+  <rect x="0" y="0" width="512" height="512" rx="115" fill="url(#kbBg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="102" fill="none" stroke="url(#kbGold)" stroke-width="10"/>
+
+  <!-- Top KB Yellow Header Badge -->
+  <rect x="46" y="46" width="420" height="176" rx="44" fill="url(#kbGold)"/>
+  <text x="165" y="168" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="112" fill="#111827" letter-spacing="-4">KB</text>
+  <rect x="268" y="78" width="168" height="112" rx="22" fill="#111827"/>
+  <text x="352" y="128" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="38" fill="#ffbc00">연금</text>
+  <text x="352" y="172" text-anchor="middle" font-family="Arial Black, sans-serif" font-weight="900" font-size="38" fill="#38bdf8">ETF</text>
+
+  <!-- Multi-Candlestick Chart on Bottom Half -->
+  <line x1="64" y1="360" x2="448" y2="360" stroke="#334155" stroke-width="3" stroke-dasharray="8,8"/>
+  <!-- Candle 1 (Blue Down) -->
+  <line x1="106" y1="310" x2="106" y2="415" stroke="#3b82f6" stroke-width="7" stroke-linecap="round"/>
+  <rect x="90" y="335" width="32" height="55" rx="5" fill="#3b82f6"/>
+  <!-- Candle 2 (Red Up) -->
+  <line x1="186" y1="285" x2="186" y2="395" stroke="#ef4444" stroke-width="7" stroke-linecap="round"/>
+  <rect x="170" y="305" width="32" height="65" rx="5" fill="#ef4444"/>
+  <!-- Candle 3 (Red Up) -->
+  <line x1="266" y1="265" x2="266" y2="365" stroke="#ef4444" stroke-width="7" stroke-linecap="round"/>
+  <rect x="250" y="280" width="32" height="60" rx="5" fill="#ef4444"/>
+  <!-- Candle 4 (Blue Pullback) -->
+  <line x1="338" y1="275" x2="338" y2="355" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+  <rect x="322" y="295" width="32" height="40" rx="5" fill="#38bdf8"/>
+  <!-- Candle 5 (Strong Red Breakout) -->
+  <line x1="412" y1="238" x2="412" y2="350" stroke="#ef4444" stroke-width="8" stroke-linecap="round"/>
+  <rect x="394" y="252" width="36" height="82" rx="6" fill="#ef4444"/>
+
+  <!-- Golden Moving Average Line -->
+  <path d="M 86 385 Q 200 340 285 315 T 426 258" fill="none" stroke="#ffbc00" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Bottom Label Pill -->
+  <rect x="96" y="422" width="320" height="46" rx="23" fill="#ffbc00"/>
+  <text x="256" y="453" text-anchor="middle" font-family="Arial Black, sans-serif" font-weight="900" font-size="25" fill="#090d16" letter-spacing="2">KB PENSION 284</text>
+</svg>

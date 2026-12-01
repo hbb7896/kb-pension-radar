@@ -47,9 +47,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupResearchEvents();
   setupMobilePwaEvents();
 
-  // Register Service Worker for Chrome mobile installation (PWA)
+  // Register dedicated /1r Service Worker & clean up legacy root SW so /1r and /kb-etf never collide
   if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((reg) => {
+        if (reg.scope === location.origin + '/') {
+          reg.unregister();
+        }
+      });
+    }).catch(() => {});
+    navigator.serviceWorker.register('/sw-1r.js', { scope: '/1r' }).catch(() => {});
   }
 
   // Set default date
@@ -69,7 +76,7 @@ function setupMobilePwaEvents() {
   if (openBtn && modal) {
     openBtn.addEventListener('click', async () => {
       modal.style.display = 'flex';
-      urlDisplay.textContent = 'https://tom-doub-r.web.app';
+      urlDisplay.textContent = location.origin + '/1r';
     });
   }
 
