@@ -139,8 +139,8 @@
     const maBar = document.getElementById('maLegendBar');
     if (maBar) {
       maBar.innerHTML = `
-        <span><b>종가 단순</b> <b style="color:#d946ef;">${maLabels[0]}</b> <b style="color:#0284c7;">${maLabels[1]}</b> <b style="color:#eab308;">${maLabels[2]}</b> <b style="color:#6366f1;">${maLabels[3]}</b></span>
-        <span>| <b>거래량 단순</b> <b style="color:#14b8a6;">${volLabel}</b></span>
+        <span><b>종가 단순</b> <b style="color:#f0b90b;">${maLabels[0]}</b> <b style="color:#e879f9;">${maLabels[1]}</b> <b style="color:#38bdf8;">${maLabels[2]}</b> <b style="color:#818cf8;">${maLabels[3]}</b></span>
+        <span>| <b>거래량 단순</b> <b style="color:#f0b90b;">${volLabel}</b></span>
         <span style="color:#fcd34d;">💡 카드 터치 시 과거차트 스크롤·상세차트 (${yearsLabel}${pastLabel})</span>
       `;
     }
@@ -152,6 +152,15 @@
   }
 
   // Formatters
+  function hasNum(v) {
+    return v != null && v !== '' && !isNaN(v);
+  }
+  function fmtFee(v) {
+    return hasNum(v) ? `${Number(v).toFixed(3)}%` : '미확인';
+  }
+  function fmtDiv(v) {
+    return hasNum(v) ? `${Number(v).toFixed(2)}%` : '미확인';
+  }
   function fmtNum(n) {
     if (n == null || isNaN(n)) return '-';
     return Number(n).toLocaleString('ko-KR');
@@ -638,6 +647,24 @@
             )
           );
           const etfByCode = new Map(allEtfs.map(e => [String(e.code), e]));
+
+          // 평일 공휴일(휴장일) 방어: 대표 ETF 중 실제 당일 체결 흔적이 있어야만 새 봉 반영
+          const HOLIDAY_REF_CODES = ['069500', '360750', '379780'];
+          const isTradedToday = d => {
+            const aq = Number(d?.aq) || 0;
+            const ov = Number(d?.ov) || 0;
+            const hv = Number(d?.hv), lv = Number(d?.lv), nv = Number(d?.nv), sv = Number(d?.sv);
+            return aq > 0 && ov > 0 && (hv !== lv || nv !== sv || aq > 1000);
+          };
+          const marketTradedToday = batchResults.some(res => {
+            const datas = res?.result?.areas?.[0]?.datas;
+            return Array.isArray(datas) && datas.some(d => HOLIDAY_REF_CODES.includes(String(d.cd)) && isTradedToday(d));
+          });
+          if (!marketTradedToday) {
+            console.info('[sync] 대표 ETF 당일 체결 흔적 없음 → 휴장일로 간주, 새 봉 추가 생략');
+            batchResults.length = 0;
+          }
+
           batchResults.forEach(res => {
             const datas = res?.result?.areas?.[0]?.datas;
             if (!Array.isArray(datas)) return;
@@ -917,19 +944,25 @@
         .sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
         .slice(0, 5);
     } else {
-      peers = peers.slice().sort((a, b) => (a.fee ?? 99) - (b.fee ?? 99) || (b.marketCap || 0) - (a.marketCap || 0)).slice(0, 6);
+      peers = peers.slice().sort((a, b) => {
+        const av = hasNum(a.fee), bv = hasNum(b.fee);
+        if (av !== bv) return av ? -1 : 1;
+        return (av ? Number(a.fee) - Number(b.fee) : 0) || (b.marketCap || 0) - (a.marketCap || 0);
+      }).slice(0, 6);
     }
     if (peers.length <= 1) return '';
 
-    const minFee = Math.min(...peers.map(p => Number(p.fee ?? 99)));
-    const maxDiv = Math.max(...peers.map(p => Number(p.divYield ?? 0)));
+    const feeVals = peers.filter(p => hasNum(p.fee)).map(p => Number(p.fee));
+    const divVals = peers.filter(p => hasNum(p.divYield)).map(p => Number(p.divYield));
+    const minFee = feeVals.length ? Math.min(...feeVals) : null;
+    const maxDiv = divVals.length ? Math.max(...divVals) : null;
     const maxCap = Math.max(...peers.map(p => Number(p.marketCap ?? 0)));
     const clusterTitle = etf.clusterLabel || etf.category;
 
     const rowsHtml = peers.map(p => {
       const isCur = p.code === etf.code;
-      const isLowFee = Number(p.fee ?? 99) === minFee;
-      const isHighDiv = maxDiv >= 1.2 && Number(p.divYield ?? 0) === maxDiv;
+      const isLowFee = minFee != null && hasNum(p.fee) && Number(p.fee) === minFee;
+      const isHighDiv = maxDiv != null && maxDiv >= 1.2 && hasNum(p.divYield) && Number(p.divYield) === maxDiv;
       const isTopCap = maxCap > 0 && Number(p.marketCap ?? 0) === maxCap;
       return `
         <tr class="peer-row ${isCur ? 'current-peer' : ''}" data-peer-code="${p.code}" title="클릭하면 ${p.name} 차트로 즉시 전환됩니다">
@@ -939,11 +972,11 @@
             ${isTopCap ? '<span class="peer-tag top-cap">시총1위</span>' : ''}
           </td>
           <td style="font-weight:700; color:${isLowFee ? '#0ecb81' : '#cbd5e1'}; white-space:nowrap;">
-            연 ${(p.fee || 0).toFixed(3)}%
+            연 ${fmtFee(p.fee)}
             ${isLowFee ? '<span class="peer-tag low-fee">최저보수</span>' : ''}
           </td>
           <td style="font-weight:700; color:${isHighDiv ? '#f0b90b' : '#cbd5e1'}; white-space:nowrap;">
-            연 ${(p.divYield || 0).toFixed(2)}%
+            연 ${fmtDiv(p.divYield)}
             ${isHighDiv ? '<span class="peer-tag high-div">최고배당</span>' : ''}
           </td>
           <td class="${colorClass(p.ret3M)}" style="font-weight:700; white-space:nowrap;">
@@ -1036,8 +1069,16 @@
       if (currentSort === 'ret1Y') return (b.ret1Y || 0) - (a.ret1Y || 0);
       if (currentSort === 'ret1M') return (b.ret1M || 0) - (a.ret1M || 0);
       if (currentSort === 'changePct') return (b.changePct || 0) - (a.changePct || 0);
-      if (currentSort === 'divYield') return (b.divYield || 0) - (a.divYield || 0);
-      if (currentSort === 'feeAsc') return (a.fee ?? 99) - (b.fee ?? 99);
+      if (currentSort === 'divYield') {
+        const av = hasNum(a.divYield), bv = hasNum(b.divYield);
+        if (av !== bv) return av ? -1 : 1;
+        return av ? Number(b.divYield) - Number(a.divYield) : 0;
+      }
+      if (currentSort === 'feeAsc') {
+        const av = hasNum(a.fee), bv = hasNum(b.fee);
+        if (av !== bv) return av ? -1 : 1;
+        return av ? Number(a.fee) - Number(b.fee) : 0;
+      }
       return 0;
     });
 
@@ -1119,7 +1160,11 @@
     applyFiltersAndRender();
   }
 
+  const activeResizeObservers = [];
   function renderGridCards(list) {
+    // 이전 렌더의 ResizeObserver 전부 해제 (메모리 누수 방지)
+    activeResizeObservers.forEach(ro => { try { ro.disconnect(); } catch (e) {} });
+    activeResizeObservers.length = 0;
     if (list.length === 0) {
       elGrid.innerHTML = `
         <div style="grid-column: 1 / -1; text-align:center; padding:60px 20px; background:#111827; border:1px solid #26334d; border-radius:12px;">
@@ -1155,8 +1200,10 @@
         ? buildPeerComparisonHtml(etf)
         : '';
 
+      const inCompare = savedCodes.includes(etf.code);
+
       return `
-        <article class="etf-card" data-code="${etf.code}">
+        <article class="etf-card${inCompare ? ' in-compare' : ''}" data-code="${etf.code}">
           <div class="card-top-badges">
             <div class="badge-group-left">
               <span class="stage-badge stage-${w.stage}">${w.stageBadge}</span>
@@ -1164,7 +1211,14 @@
               <span class="mgr-badge mgr-${etf.manager}">${etf.manager}</span>
               ${etf.clusterLabel ? `<span style="font-size:10.5px; color:#848e9c; font-weight:600;">${etf.clusterLabel}</span>` : ''}
             </div>
-            <span class="etf-code">${etf.code}</span>
+            <div class="card-top-right">
+              <span class="etf-code">${etf.code}</span>
+              <button type="button"
+                class="btn-toggle-compare${inCompare ? ' active' : ''}"
+                data-code="${etf.code}"
+                aria-pressed="${inCompare ? 'true' : 'false'}"
+                title="${inCompare ? '비교함에서 제외' : '비교함에 담기 (최대 6종목)'}">${inCompare ? '✓ 비교됨' : '+ 비교'}</button>
+            </div>
           </div>
 
           <div class="card-title-row">
@@ -1248,6 +1302,7 @@
         if (wrap && typeof ResizeObserver !== 'undefined') {
           const ro = new ResizeObserver(() => drawCardCanvas(etf));
           ro.observe(wrap);
+          activeResizeObservers.push(ro);
         }
       }
     });
@@ -1306,10 +1361,13 @@
       });
     });
 
+    // 카드 헤더 '+ 비교' 버튼: 카드 click(상세모달 오픈)으로 전파되지 않도록 차단
     elGrid.querySelectorAll('.btn-toggle-compare').forEach(btn => {
       btn.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        toggleSavedCode(btn.dataset.code);
+        const code = btn.dataset.code;
+        if (code) toggleSavedCode(code);
       });
     });
   }
@@ -1855,12 +1913,12 @@
     if (modalMaLegend) {
       modalMaLegend.innerHTML = `
         <b>종가 단순</b>
-        <span style="color:#d946ef; font-weight:800;">${maLabels[0]}</span>
-        <span style="color:#0284c7; font-weight:800;">${maLabels[1]}</span>
-        <span style="color:#eab308; font-weight:800;">${maLabels[2]}</span>
-        <span style="color:#6366f1; font-weight:800;">${maLabels[3]}</span>
+        <span style="color:#f0b90b; font-weight:800;">${maLabels[0]}</span>
+        <span style="color:#e879f9; font-weight:800;">${maLabels[1]}</span>
+        <span style="color:#38bdf8; font-weight:800;">${maLabels[2]}</span>
+        <span style="color:#818cf8; font-weight:800;">${maLabels[3]}</span>
         &nbsp;|&nbsp;
-        <b>거래량 단순</b> <span style="color:#14b8a6; font-weight:800;">${volLabel}</span>
+        <b>거래량 단순</b> <span style="color:#f0b90b; font-weight:800;">${volLabel}</span>
       `;
     }
 
@@ -2049,7 +2107,7 @@
       <div class="detail-stat-card">
         <div class="d-lbl">연 배당률(분배율) / 총보수</div>
         <div class="d-val" style="color:#fde047;">
-          연 ${(etf.divYield || 0).toFixed(2)}% <small style="color:#94a3b8; font-weight:500;">(보수 ${(etf.fee || 0).toFixed(3)}%)</small>
+          연 ${fmtDiv(etf.divYield)} <small style="color:#94a3b8; font-weight:500;">(보수 ${fmtFee(etf.fee)})</small>
         </div>
       </div>
       <div class="detail-stat-card">
@@ -2061,9 +2119,9 @@
       <div class="detail-stat-card">
         <div class="d-lbl">${isDay ? '일봉 이평 (21 / 50 / 150 / 200)' : '주봉 이평 (12 / 20 / 30 / 40)'}</div>
         <div class="d-val" style="font-size:12.5px;">
-          <span style="color:#e879f9;">${fmtNum(lastC.ma1)}</span> ·
-          <span style="color:#38bdf8;">${fmtNum(lastC.ma2 || ma20)}</span> ·
-          <span style="color:#facc15;">${fmtNum(lastC.ma3 || ma30)}</span> ·
+          <span style="color:#f0b90b;">${fmtNum(lastC.ma1)}</span> ·
+          <span style="color:#e879f9;">${fmtNum(lastC.ma2 || ma20)}</span> ·
+          <span style="color:#38bdf8;">${fmtNum(lastC.ma3 || ma30)}</span> ·
           <span style="color:#818cf8;">${fmtNum(lastC.ma4 || ma60)}</span>
         </div>
       </div>
@@ -2207,7 +2265,7 @@
                   <b class="${colorClass(e.ret3M)}">${fmtPct(e.ret3M, 1)}</b> / <b class="${colorClass(e.ret1Y)}">${fmtPct(e.ret1Y, 1)}</b>
                 </td>
                 <td style="padding:8px;">
-                  연 ${(e.divYield || 0).toFixed(2)}% / ${(e.fee || 0).toFixed(3)}%
+                  연 ${fmtDiv(e.divYield)} / ${fmtFee(e.fee)}
                 </td>
                 <td style="padding:8px;">
                   <button type="button" class="btn-card-act btn-rm-cmp" data-code="${e.code}">제외</button>
@@ -2636,23 +2694,34 @@
   let dragStartX = 0;
   let dragStartOffset = 0;
 
-  function handleDetailPointer(clientX) {
+  // drawMtsChart(isDetail: true)의 padLeft / padRight 값과 정확히 일치해야 크로스헤어가 봉 중앙에 맞음
+  const DETAIL_PAD_LEFT = 14;
+  const DETAIL_PAD_RIGHT = 78;
+
+  // clamp=true: 손가락이 가격축/좌측 여백으로 벗어나도 첫/마지막 봉에 크로스헤어 고정 (터치 크로스헤어 모드)
+  function handleDetailPointer(clientX, clamp = false) {
     if (!activeModalData || !activeModalData.candles) return;
+    const len = activeModalData.candles.length;
+    if (len === 0) return;
     const rect = detailCanvas.getBoundingClientRect();
+    if (!rect.width) return;
+    // drawMtsChart는 부모 박스 폭(최소 280px) 기준 논리 좌표로 그리므로, CSS px → 캔버스 논리 px 스케일 보정
+    const dpr = window.devicePixelRatio || 1;
+    const logicalW = detailCanvas.width ? detailCanvas.width / dpr : rect.width;
+    const scale = logicalW / rect.width;
+    const plotW = Math.max(60, logicalW - DETAIL_PAD_LEFT - DETAIL_PAD_RIGHT);
+
     if (isDraggingModalChart) {
-      const dx = clientX - dragStartX;
-      const plotW = Math.max(100, rect.width - 84);
-      const barsPerPx = activeModalData.candles.length / plotW;
-      const deltaBars = Math.round(dx * barsPerPx);
-      setModalOffset(dragStartOffset + deltaBars);
+      const dx = (clientX - dragStartX) * scale;
+      const deltaBars = Math.round(dx * (len / plotW));
+      const nextOffset = Math.max(0, dragStartOffset + deltaBars);
+      if (nextOffset !== modalOffsetBars) setModalOffset(nextOffset);
       return;
     }
-    const x = clientX - rect.left;
-    const padLeft = 10;
-    const padRight = 74;
-    const plotW = rect.width - padLeft - padRight;
-    const len = activeModalData.candles.length;
-    const idx = Math.floor(((x - padLeft) / plotW) * len);
+
+    const x = (clientX - rect.left) * scale;
+    let idx = Math.floor(((x - DETAIL_PAD_LEFT) / plotW) * len);
+    if (clamp) idx = Math.max(0, Math.min(len - 1, idx));
     if (idx >= 0 && idx < len && idx !== modalHoverIndex) {
       modalHoverIndex = idx;
       drawDetailInteractiveChart();
@@ -2684,20 +2753,100 @@
   }, { passive: false });
 
   detailCanvas.addEventListener('mousemove', (e) => handleDetailPointer(e.clientX));
-  detailCanvas.addEventListener('touchstart', (e) => {
-    if (e.touches && e.touches[0]) {
-      isDraggingModalChart = true;
-      dragStartX = e.touches[0].clientX;
-      dragStartOffset = modalOffsetBars;
-      handleDetailPointer(e.touches[0].clientX);
+
+  // ── 모바일 터치 제스처 분리 ──
+  //  pending   : 손가락을 댄 직후 (아직 의도 판별 전, 기본 동작 방해 안 함)
+  //  crosshair : 짧은 탭 or 220ms 길게 누름 → 해당 봉 시·고·저·종 확인, 누른 채 좌우 이동 시 크로스헤어 추적
+  //  drag      : 바로 가로로 10px 이상(|dx|>|dy|) 밀기 → 과거/최근 차트 이동
+  //  scroll    : 세로로 밀기 → 페이지 기본 스크롤에 양보 (preventDefault 하지 않음)
+  const TOUCH_LONG_PRESS_MS = 220;
+  const TOUCH_SLOP_PX = 10;
+  let touchMode = 'idle';
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchLastX = 0;
+  let touchLongPressTimer = null;
+
+  function clearTouchLongPress() {
+    if (touchLongPressTimer) {
+      clearTimeout(touchLongPressTimer);
+      touchLongPressTimer = null;
     }
-  }, { passive: true });
-  detailCanvas.addEventListener('touchmove', (e) => {
-    if (e.touches && e.touches[0]) handleDetailPointer(e.touches[0].clientX);
-  }, { passive: true });
-  detailCanvas.addEventListener('touchend', () => {
+  }
+
+  function resetDetailTouch() {
+    clearTouchLongPress();
+    touchMode = 'idle';
     isDraggingModalChart = false;
+  }
+
+  function enterTouchCrosshair() {
+    clearTouchLongPress();
+    touchMode = 'crosshair';
+    isDraggingModalChart = false;
+    handleDetailPointer(touchLastX, true);
+  }
+
+  detailCanvas.addEventListener('touchstart', (e) => {
+    // 두 손가락 이상은 제스처 해석 안 함
+    if (!e.touches || e.touches.length !== 1) {
+      resetDetailTouch();
+      return;
+    }
+    const t = e.touches[0];
+    clearTouchLongPress();
+    touchMode = 'pending';
+    touchStartX = touchLastX = t.clientX;
+    touchStartY = t.clientY;
+    isDraggingModalChart = false;
+    touchLongPressTimer = setTimeout(() => {
+      touchLongPressTimer = null;
+      if (touchMode === 'pending') enterTouchCrosshair();
+    }, TOUCH_LONG_PRESS_MS);
+  }, { passive: true });
+
+  detailCanvas.addEventListener('touchmove', (e) => {
+    if (touchMode === 'idle' || touchMode === 'scroll') return; // 세로 스크롤: 브라우저 기본 동작 그대로
+    if (!e.touches || e.touches.length !== 1) {
+      resetDetailTouch();
+      return;
+    }
+    const t = e.touches[0];
+    touchLastX = t.clientX;
+
+    if (touchMode === 'pending') {
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      if (adx < TOUCH_SLOP_PX && ady < TOUCH_SLOP_PX) return; // 아직 의도 판별 전
+      clearTouchLongPress();
+      if (adx > ady && adx >= TOUCH_SLOP_PX) {
+        touchMode = 'drag';
+        isDraggingModalChart = true;
+        dragStartX = touchStartX;
+        dragStartOffset = modalOffsetBars;
+      } else {
+        touchMode = 'scroll';
+        return;
+      }
+    }
+
+    if (touchMode === 'drag') {
+      if (e.cancelable) e.preventDefault();
+      handleDetailPointer(t.clientX);
+    } else if (touchMode === 'crosshair') {
+      if (e.cancelable) e.preventDefault();
+      handleDetailPointer(t.clientX, true);
+    }
+  }, { passive: false });
+
+  detailCanvas.addEventListener('touchend', () => {
+    // 짧은 탭(220ms 이전, 이동 10px 미만) → 탭한 봉에 크로스헤어 표시 (손을 떼도 OHLC 리드아웃 유지)
+    if (touchMode === 'pending') enterTouchCrosshair();
+    resetDetailTouch();
   });
+  detailCanvas.addEventListener('touchcancel', resetDetailTouch);
 
   detailCanvas.addEventListener('mouseleave', () => {
     isDraggingModalChart = false;

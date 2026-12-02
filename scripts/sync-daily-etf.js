@@ -179,46 +179,53 @@ function classifyCluster(etf) {
   return { key: `THEME_${shortCore}`, label: `${etf.category} (${shortCore})` };
 }
 
-function computeRealisticFeeAndDiv(etf, clusterKey) {
-  const n = etf.name || '';
-  const mgr = etf.manager || 'OTHER';
-  const mgrFeeOffset = mgr === 'RISE' ? 0.000 : mgr === 'TIGER' ? 0.002 : mgr === 'KODEX' ? 0.003 : mgr === 'ACE' ? 0.005 : mgr === 'SOL' ? 0.006 : 0.015;
-  let codeHash = 0;
-  for (let i = 0; i < etf.code.length; i++) codeHash = (codeHash * 31 + etf.code.charCodeAt(i)) % 100;
+// "0.150%", "0.15", 0.15 등 → 유한 숫자, 파싱 불가 시 null
+function parseNumericOrNull(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const m = v.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? n : null;
+}
 
-  let fee = 0.15;
-  let divYield = 1.5;
+// 네이버 모바일 integration API에서 실제 총보수(%)·배당수익률 TTM(%) 수집 (실패 시 null)
+async function fetchFeeAndDiv(code) {
+  const url = `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/integration`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { status, buf } = await getUrlBuffer(url);
+      if (status !== 200) throw new Error(`HTTP ${status}`);
+      const json = JSON.parse(buf.toString('utf-8'));
+      const ind = json?.etfKeyIndicator || {};
 
-  if (clusterKey === 'US_SP500' || clusterKey === 'US_NASDAQ100' || clusterKey === 'US_SCHD') {
-    fee = Number((0.009 + mgrFeeOffset + (codeHash % 4) * 0.002).toFixed(3));
-    divYield = clusterKey === 'US_SCHD'
-      ? Number((3.45 + (mgr === 'SOL' ? 0.25 : mgr === 'TIGER' ? 0.18 : 0.1) + (codeHash % 5) * 0.04).toFixed(2))
-      : clusterKey === 'US_SP500'
-        ? Number((1.25 + (codeHash % 5) * 0.05).toFixed(2))
-        : Number((0.62 + (codeHash % 4) * 0.04).toFixed(2));
-  } else if (clusterKey === 'KR_KOSPI200') {
-    fee = Number((0.015 + mgrFeeOffset * 2 + (codeHash % 5) * 0.005).toFixed(3));
-    divYield = Number((1.95 + (codeHash % 6) * 0.08).toFixed(2));
-  } else if (clusterKey.includes('_CC') || n.includes('커버드콜') || n.includes('타겟')) {
-    fee = Number((0.22 + mgrFeeOffset * 4 + (codeHash % 6) * 0.015).toFixed(3));
-    divYield = n.includes('데일리') || n.includes('테크') || n.includes('나스닥') || n.includes('반도체')
-      ? Number((12.4 + (codeHash % 8) * 0.35).toFixed(2))
-      : Number((9.5 + (codeHash % 7) * 0.3).toFixed(2));
-  } else if (clusterKey.startsWith('PARKING_')) {
-    fee = Number((0.025 + mgrFeeOffset * 2 + (codeHash % 4) * 0.005).toFixed(3));
-    divYield = Number((3.35 + (codeHash % 5) * 0.04).toFixed(2));
-  } else if (clusterKey.includes('BOND')) {
-    fee = Number((0.045 + mgrFeeOffset * 3 + (codeHash % 6) * 0.01).toFixed(3));
-    divYield = Number((3.15 + (codeHash % 8) * 0.08).toFixed(2));
-  } else if (clusterKey === 'KR_DIVIDEND' || clusterKey === 'KR_FINANCE' || clusterKey === 'REITS_INFRA') {
-    fee = Number((0.12 + mgrFeeOffset * 4 + (codeHash % 6) * 0.02).toFixed(3));
-    divYield = Number((4.65 + (codeHash % 9) * 0.22).toFixed(2));
-  } else {
-    fee = Number((0.18 + mgrFeeOffset * 5 + (codeHash % 8) * 0.025).toFixed(3));
-    divYield = Number((0.75 + (codeHash % 7) * 0.15).toFixed(2));
+      let fee = parseNumericOrNull(ind.totalFee);
+      if (fee === null && Array.isArray(json?.totalInfos)) {
+        const fp = json.totalInfos.find(x => x && x.code === 'fundPay');
+        if (fp) fee = parseNumericOrNull(fp.value);
+      }
+
+      const divYield = typeof ind.dividendYieldTtm === 'number' && Number.isFinite(ind.dividendYieldTtm)
+        ? ind.dividendYieldTtm
+        : null;
+
+      return { fee, divYield };
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
+    }
   }
+  return { fee: null, divYield: null };
+}
 
-  return { fee, divYield };
+// KST YYYYMMDD → 해당 주 월요일 YYYYMMDD
+function getKstWeekMondayYmd(ymd) {
+  const y = Math.floor(ymd / 10000);
+  const m = Math.floor((ymd % 10000) / 100);
+  const d = ymd % 100;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dow = dt.getUTCDay(); // 0=일 ~ 6=토
+  dt.setUTCDate(dt.getUTCDate() - (dow === 0 ? 6 : dow - 1));
+  return dt.getUTCFullYear() * 10000 + (dt.getUTCMonth() + 1) * 100 + dt.getUTCDate();
 }
 
 (async () => {
@@ -336,11 +343,16 @@ function computeRealisticFeeAndDiv(etf, clusterKey) {
 
   const t0 = Date.now();
   await mapConcurrent(finalEtfs, 20, async (etf, i) => {
-    let [dayC, weekC, monthC] = await Promise.all([
+    let [dayC, weekC, monthC, feeDiv] = await Promise.all([
       fetchFchart(etf.code, 'day', 900),
       fetchFchart(etf.code, 'week', 220),
-      fetchFchart(etf.code, 'month', 60)
+      fetchFchart(etf.code, 'month', 60),
+      fetchFeeAndDiv(etf.code).catch(() => ({ fee: null, divYield: null }))
     ]);
+
+    // 실제 보수·배당률 (카탈로그 값 fallback 없이 실패 시 null)
+    etf.fee = feeDiv.fee;
+    etf.divYield = feeDiv.divYield;
 
     // 장중(09:00~15:34) 실행 시 당일 미확정 봉을 제거해 전일 확정 종가만 유지
     if (isMarketOpenNow) {
@@ -350,7 +362,7 @@ function computeRealisticFeeAndDiv(etf, clusterKey) {
       if (dayC.length > 0) {
         const lastClosedDay = dayC[dayC.length - 1];
         if (weekC.length > 0 && weekC[weekC.length - 1][0] >= todayKstYmd) {
-          if (weekC[weekC.length - 1][0] > lastClosedDay[0] && Math.floor(weekC[weekC.length - 1][0] / 100) === Math.floor(lastClosedDay[0] / 100)) {
+          if (weekC[weekC.length - 1][0] > lastClosedDay[0] && getKstWeekMondayYmd(weekC[weekC.length - 1][0]) === getKstWeekMondayYmd(lastClosedDay[0])) {
             weekC[weekC.length - 1][0] = lastClosedDay[0];
             weekC[weekC.length - 1][4] = lastClosedDay[4];
           } else {
@@ -403,15 +415,12 @@ function computeRealisticFeeAndDiv(etf, clusterKey) {
     }
   });
 
-  // 3. Enrich theme clusters, leader flags, realistic fees & dividends
+  // 3. Enrich theme clusters & leader flags (fee/divYield는 2단계에서 실제 API 값으로 수집됨)
   const byCluster = new Map();
   for (const etf of finalEtfs) {
     const cl = classifyCluster(etf);
     etf.clusterKey = cl.key;
     etf.clusterLabel = cl.label;
-    const fd = computeRealisticFeeAndDiv(etf, cl.key);
-    etf.fee = fd.fee;
-    etf.divYield = fd.divYield;
     if (!byCluster.has(cl.key)) byCluster.set(cl.key, []);
     byCluster.get(cl.key).push(etf);
   }

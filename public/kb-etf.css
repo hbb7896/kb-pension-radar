@@ -700,6 +700,67 @@ body {
   flex-shrink: 0;
 }
 
+/* 카드 헤더 우측: 종목코드 + 비교함 토글 */
+.card-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.btn-toggle-compare {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 22px;
+  padding: 0 8px;
+  background: #0b0e11;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  color: #848e9c;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.btn-toggle-compare:hover {
+  color: #f0b90b;
+  border-color: rgba(240, 185, 11, 0.6);
+  background: rgba(240, 185, 11, 0.06);
+}
+
+.btn-toggle-compare:focus-visible {
+  outline: 1px solid #f0b90b;
+  outline-offset: 1px;
+}
+
+.btn-toggle-compare.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.btn-toggle-compare.active:hover {
+  color: #7dd3fc;
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.btn-toggle-compare:active {
+  transform: translateY(1px);
+}
+
 .card-price-row {
   display: flex;
   align-items: center;
@@ -932,12 +993,21 @@ body {
   position: relative;
   margin-bottom: 12px;
   overflow: hidden;
+  /* 세로 스크롤은 브라우저에 맡기고, 가로 드래그·크로스헤어는 JS가 처리 */
+  touch-action: pan-y;
 }
 
-.detail-chart-canvas {
+.detail-chart-canvas,
+#detailChartCanvas {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: pan-y;
+  /* 길게 누르기(크로스헤어) 시 iOS 콜아웃·텍스트 선택 방지 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .detail-stats-grid {
