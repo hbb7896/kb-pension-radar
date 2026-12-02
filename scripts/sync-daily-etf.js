@@ -306,25 +306,11 @@ function getKstWeekMondayYmd(ymd) {
   }
 
   for (const oldEtf of kbCatalog.KB_PENSION_ETFS) {
-    if (finalEtfs.length >= 284) break;
+    if (!kbCatalog.isPensionEligible(oldEtf.name)) continue;
     const matched = byCode.get(String(oldEtf.code));
     if (matched && allowedManagers.has(kbCatalog.detectManager(matched.itemname))) {
-      addFromNaverItem(matched, null);
+      addFromNaverItem(matched, oldEtf);
     }
-  }
-
-  const remaining = eligibleNaver
-    .filter(x => !selectedCodes.has(String(x.itemcode)))
-    .sort((a, b) => {
-      const mA = kbCatalog.detectManager(a.itemname) === 'RISE' ? 1 : 0;
-      const mB = kbCatalog.detectManager(b.itemname) === 'RISE' ? 1 : 0;
-      if (mA !== mB) return mB - mA;
-      return (Number(b.marketSum) || 0) - (Number(a.marketSum) || 0);
-    });
-
-  for (const item of remaining) {
-    if (finalEtfs.length >= 284) break;
-    addFromNaverItem(item, null);
   }
 
   // Check whether KRX market is currently open (Mon-Fri 09:00 ~ 15:34 KST)
@@ -460,7 +446,7 @@ function getKstWeekMondayYmd(ymd) {
   // 5. Update data/kb-etf-catalog.js and public/kb-etf-data.js while preserving helper engine code
   const oldCatalogPath = path.join(DATA_DIR, 'kb-etf-catalog.js');
   const oldCatalogText = fs.readFileSync(oldCatalogPath, 'utf-8');
-  const helperStartIdx = oldCatalogText.indexOf('// 퇴직연금 거래 불가 종목 필터');
+  const helperStartIdx = oldCatalogText.indexOf('// 퇴직연금 거래 불가 종목');
   const nodeExportIdx = oldCatalogText.indexOf('\nmodule.exports = {');
   if (helperStartIdx === -1 || nodeExportIdx === -1) {
     throw new Error('Could not locate helper boundaries in data/kb-etf-catalog.js');

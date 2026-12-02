@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kb-pension-etf-pwa-v14';
+const CACHE_NAME = 'kb-pension-etf-pwa-v16';
 const ASSETS_TO_CACHE = [
   '/kb-etf',
   '/kb-etf.html',

@@ -135,13 +135,18 @@
     const maLabels = isDay ? ['21', '50', '150', '200'] : ['12', '20', '30', '40'];
     const volLabel = isDay ? '50' : '10';
     const yearsLabel = currentYears >= 4 ? '전체' : `${currentYears}년`;
-    const pastLabel = gridOffsetBars > 0 ? ` · ⏪ 과거(${gridOffsetBars}봉 전)` : ' · 실시간/최신';
+    const isPast = gridOffsetBars > 0;
+    const pastLabel = isPast ? `과거 ${gridOffsetBars}봉 전` : '최신';
+    const maColors = ['#f0b90b', '#e879f9', '#38bdf8', '#818cf8'];
     const maBar = document.getElementById('maLegendBar');
     if (maBar) {
+      const maDots = maLabels.map((l, i) =>
+        `<b style="color:${maColors[i]}; font-weight:700;">● ${l}</b>`
+      ).join(' ');
       maBar.innerHTML = `
-        <span><b>종가 단순</b> <b style="color:#f0b90b;">${maLabels[0]}</b> <b style="color:#e879f9;">${maLabels[1]}</b> <b style="color:#38bdf8;">${maLabels[2]}</b> <b style="color:#818cf8;">${maLabels[3]}</b></span>
-        <span>| <b>거래량 단순</b> <b style="color:#f0b90b;">${volLabel}</b></span>
-        <span style="color:#fcd34d;">💡 카드 터치 시 과거차트 스크롤·상세차트 (${yearsLabel}${pastLabel})</span>
+        <span><span style="color:#848e9c;">이평</span> ${maDots}</span>
+        <span><span style="color:#848e9c;">거래량</span> <b style="color:#f0b90b; font-weight:700;">● ${volLabel}</b></span>
+        <span style="color:#848e9c;">${yearsLabel} · <b style="color:${isPast ? '#38bdf8' : '#0ecb81'}; font-weight:700;">${pastLabel}</b> · 카드를 탭하면 상세 차트</span>
       `;
     }
     const btnNow = document.getElementById('btnGridNow');
@@ -279,6 +284,8 @@
     document.getElementById('statTotalCount').textContent = `${allEtfs.length}종`;
     document.getElementById('statSafeCount').textContent = `${safeCount}종`;
     document.getElementById('statRiskCount').textContent = `${riskCount}종`;
+    const headerSub = document.querySelector('.header-sub-count');
+    if (headerSub) headerSub.textContent = `퇴직연금 ${allEtfs.length}종`;
 
     document.getElementById('cntAll').textContent = allEtfs.length;
     document.getElementById('cntCore').textContent = allEtfs.filter(x => x.kbCore).length;
@@ -966,18 +973,18 @@
       const isTopCap = maxCap > 0 && Number(p.marketCap ?? 0) === maxCap;
       return `
         <tr class="peer-row ${isCur ? 'current-peer' : ''}" data-peer-code="${p.code}" title="클릭하면 ${p.name} 차트로 즉시 전환됩니다">
-          <td style="font-weight:${isCur ? '800' : '600'}; color:${isCur ? '#f0b90b' : '#eaecef'};">
+          <td style="font-weight:${isCur ? '700' : '600'}; color:${isCur ? '#f0b90b' : '#eaecef'};">
             <span class="mgr-badge mgr-${p.manager}" style="font-size:9.5px; padding:1px 5px; margin-right:4px;">${p.manager}</span>
-            ${p.name} <small style="color:#848e9c;">(${p.code})</small>
-            ${isTopCap ? '<span class="peer-tag top-cap">시총1위</span>' : ''}
+            ${p.name} <small style="color:#848e9c; font-weight:500;">${p.code}</small>
+            ${isTopCap ? '<span class="peer-tag top-cap">시총 1위</span>' : ''}
           </td>
-          <td style="font-weight:700; color:${isLowFee ? '#0ecb81' : '#cbd5e1'}; white-space:nowrap;">
-            연 ${fmtFee(p.fee)}
-            ${isLowFee ? '<span class="peer-tag low-fee">최저보수</span>' : ''}
+          <td style="font-weight:700; color:${isLowFee ? '#0ecb81' : hasNum(p.fee) ? '#eaecef' : '#848e9c'}; white-space:nowrap;">
+            ${fmtFee(p.fee)}
+            ${isLowFee ? '<span class="peer-tag low-fee">최저</span>' : ''}
           </td>
-          <td style="font-weight:700; color:${isHighDiv ? '#f0b90b' : '#cbd5e1'}; white-space:nowrap;">
-            연 ${fmtDiv(p.divYield)}
-            ${isHighDiv ? '<span class="peer-tag high-div">최고배당</span>' : ''}
+          <td style="font-weight:700; color:${isHighDiv ? '#f0b90b' : hasNum(p.divYield) ? '#eaecef' : '#848e9c'}; white-space:nowrap;">
+            ${fmtDiv(p.divYield)}
+            ${isHighDiv ? '<span class="peer-tag high-div">최고</span>' : ''}
           </td>
           <td class="${colorClass(p.ret3M)}" style="font-weight:700; white-space:nowrap;">
             ${fmtPct(p.ret3M, 1)}
@@ -992,17 +999,17 @@
     return `
       <div class="peer-compare-box">
         <div class="peer-compare-header">
-          <span class="peer-compare-title">동일 테마 경쟁 ETF 보수 · 배당 비교 · <b style="color:#f0b90b;">${clusterTitle}</b> (${peers.length}종)</span>
-          <span class="peer-compare-sub">종목 클릭 시 해당 ETF 차트로 바로 전환</span>
+          <span class="peer-compare-title">같은 테마 ETF 비교 <b style="color:#f0b90b; font-weight:700;">${clusterTitle}</b> <span style="color:#848e9c; font-weight:500;">${peers.length}종</span></span>
+          <span class="peer-compare-sub">행을 누르면 해당 ETF로 전환</span>
         </div>
         <div style="overflow-x:auto;">
           <table class="peer-table">
             <thead>
               <tr>
-                <th>운용사 · 종목명</th>
-                <th>총보수(연 수수료)</th>
-                <th>연 분배율(배당)</th>
-                <th>3개월 수익</th>
+                <th>종목</th>
+                <th>총보수 (연)</th>
+                <th>분배율 (연)</th>
+                <th>3개월</th>
                 <th style="text-align:right;">시가총액</th>
               </tr>
             </thead>
@@ -1167,9 +1174,9 @@
     activeResizeObservers.length = 0;
     if (list.length === 0) {
       elGrid.innerHTML = `
-        <div style="grid-column: 1 / -1; text-align:center; padding:60px 20px; background:#111827; border:1px solid #26334d; border-radius:12px;">
-          <p style="font-size:17px; font-weight:700; color:#f8fafc;">조건에 해당하는 ETF 종목이 없습니다.</p>
-          <p style="font-size:13px; color:#94a3b8; margin-top:6px;">검색어나 필터 조건을 초기화해 보세요.</p>
+        <div class="grid-empty-state">
+          <p class="ges-title">조건에 맞는 ETF가 없어요</p>
+          <p class="ges-sub">검색어를 지우거나 필터를 초기화해 보세요.</p>
         </div>
       `;
       return;
@@ -1190,7 +1197,8 @@
         supportPrice: Math.round((etf.price || 15000) * 0.97)
       };
       const rsColor = w.mansfieldRS >= 0 ? '#0ecb81' : '#f6465d';
-      const distColor = w.distFromMa30Pct >= 0 ? '#f0b90b' : '#38bdf8';
+      const distColor = w.distFromMa30Pct >= 0 ? '#0ecb81' : '#f6465d';
+      const rsBench = w.rsBenchmark || '';
       const freshHtml = w.isFresh2A
         ? `<span class="fresh-signal-badge up">${w.fresh2ALabel || '금주 신규 2A 돌파'}</span>`
         : w.isFresh4
@@ -1209,7 +1217,7 @@
               <span class="stage-badge stage-${w.stage}">${w.stageBadge}</span>
               ${freshHtml}
               <span class="mgr-badge mgr-${etf.manager}">${etf.manager}</span>
-              ${etf.clusterLabel ? `<span style="font-size:10.5px; color:#848e9c; font-weight:600;">${etf.clusterLabel}</span>` : ''}
+              ${etf.clusterLabel ? `<span class="card-cluster-label">${etf.clusterLabel}</span>` : ''}
             </div>
             <div class="card-top-right">
               <span class="etf-code">${etf.code}</span>
@@ -1226,9 +1234,9 @@
           </div>
 
           <div class="card-price-row">
-            <span class="etf-price">${fmtNum(etf.price)}<small style="font-size:11px; font-weight:500; color:#94a3b8; margin-left:2px;">원</small></span>
+            <span class="etf-price">${fmtNum(etf.price)}<small class="etf-price-unit">원</small></span>
             <span class="etf-chg ${badgeChgClass(etf.changePct)}">${fmtPct(etf.changePct, 2)}</span>
-            <span style="margin-left:auto; font-size:11px; color:#94a3b8; font-weight:700;">${tfLabel} · ${currentYears >= 4 ? '전체' : currentYears + '년'} (${maTitle} / ${volTitle})</span>
+            <span class="card-tf-meta">${tfLabel} · ${currentYears >= 4 ? '전체' : currentYears + '년'} <i>${maTitle} · ${volTitle}</i></span>
           </div>
 
           <div class="mini-chart-wrap" data-code="${etf.code}">
@@ -1236,9 +1244,9 @@
           </div>
 
           <div class="card-weinstein-bar">
-            <span>30선 <b style="color:${distColor};">${fmtPct(w.distFromMa30Pct, 1)}</b> (${w.ma30SlopeLabel})</span>
-            <span>RS <b style="color:${rsColor};">${w.mansfieldRS >= 0 ? '+' : ''}${w.mansfieldRS}</b></span>
-            <span>손절선 <b style="color:#cbd5e1;">${fmtNum(w.stopLossPrice || w.supportPrice)}</b></span>
+            <span title="30주 이동평균선 대비 이격 (${w.ma30SlopeLabel})">30주선 <b style="color:${distColor};">${fmtPct(w.distFromMa30Pct, 1)}</b><small class="ma-slope">${w.ma30SlopeLabel || ''}</small></span>
+            <span title="맨스필드 상대강도${rsBench ? ` · 벤치마크 ${rsBench}` : ''}">RS <b style="color:${rsColor};">${w.mansfieldRS >= 0 ? '+' : ''}${w.mansfieldRS}</b>${rsBench ? `<small class="rs-bench">vs ${rsBench}</small>` : ''}</span>
+            <span title="손절(지지) 기준가">손절 <b style="color:#eaecef;">${fmtNum(w.stopLossPrice || w.supportPrice)}</b></span>
           </div>
 
           <div class="card-metrics-grid">
@@ -1263,15 +1271,15 @@
           ${peerCompareHtml}
 
           <div class="card-footer-meta">
-            <span>연분배율 <b style="color:#f8fafc;">${(etf.divYield || 0).toFixed(2)}%</b></span>
-            <span>총보수 <b style="color:#cbd5e1;">연 ${(etf.fee || 0).toFixed(3)}%</b></span>
+            <span>분배율 <b style="color:${hasNum(etf.divYield) ? '#f0b90b' : '#848e9c'};">연 ${fmtDiv(etf.divYield)}</b></span>
+            <span>총보수 <b style="color:#eaecef;">연 ${fmtFee(etf.fee)}</b></span>
           </div>
 
           ${currentGridCols === 1 ? `
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:6px; border-top:1px solid #1e2329;">
             <button type="button" class="btn-single-nav btn-card-prev-etf">◀ 이전 종목</button>
             <button type="button" class="btn-card-act" style="padding:6px 12px; font-size:11.5px; font-weight:600; color:#848e9c; border-color:#262b36; background:#0b0e11;">
-              차트 클릭 시 과거 타임라인 슬라이더 · 상세 분석 (${singleActiveIndex + 1} / ${filteredEtfs.length})
+              차트를 탭하면 상세 분석 · <b style="color:#eaecef; font-weight:700;">${singleActiveIndex + 1}</b> / ${filteredEtfs.length}
             </button>
             <button type="button" class="btn-single-nav btn-card-next-etf">다음 종목 ▶</button>
           </div>
@@ -1394,10 +1402,23 @@
     const hoverIdx = opts.hoverIndex != null ? opts.hoverIndex : -1;
     const isDay = tf === 'day';
     const isGlobalPalette = candlePalette === 'global';
-    const upColor = isGlobalPalette ? '#0ecb81' : '#f6465d';
-    const dnColor = isGlobalPalette ? '#f6465d' : '#3b82f6';
-    const upVolColor = isGlobalPalette ? 'rgba(14, 203, 129, 0.72)' : 'rgba(246, 70, 93, 0.72)';
-    const dnVolColor = isGlobalPalette ? 'rgba(246, 70, 93, 0.72)' : 'rgba(59, 130, 246, 0.72)';
+    // Design tokens (kb-etf.css :root 와 동일) — emerald / crimson / sky / gold / neutral
+    const UP_RGB = isGlobalPalette ? '14, 203, 129' : '246, 70, 93';
+    const DN_RGB = isGlobalPalette ? '246, 70, 93' : '56, 189, 248';
+    const upColor = `rgb(${UP_RGB})`;
+    const dnColor = `rgb(${DN_RGB})`;
+    const upVolColor = `rgba(${UP_RGB}, 0.34)`;
+    const dnVolColor = `rgba(${DN_RGB}, 0.34)`;
+    const FONT = '"Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const font = (weight, size) => `${weight} ${size}px ${FONT}`;
+    const C_TEXT = '#eaecef';
+    const C_MUTED = '#848e9c';
+    const C_GOLD = '#f0b90b';
+    const roundRectPath = (x, y, rw, rh, r) => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, rw, rh, r);
+      else ctx.rect(x, y, rw, rh);
+    };
 
     // Ensure indicators ma1..ma4 and volMa exist on every candle
     const candles = (rawCandles[0] && rawCandles[0].ma1 != null && rawCandles[0].volMa != null)
@@ -1467,34 +1488,55 @@
     const toVolY = (v) => volTop + volH - Math.min(1, Math.max(0, v / (maxVol * 1.08))) * (volH - 6);
     const stepX = plotW / candles.length;
 
-    // 2. Ultra-Clean Horizontal Grid Lines (Binance / TradingView Minimal Grid)
+    // Right price-axis column starts here (padRight 영역 — 좌표계는 그대로 유지)
+    const axisX = w - padRight;
+    const axisLabelX = axisX + 8;
+
+    // 2. Hairline dotted horizontal grid — rgba(255,255,255,0.045)
+    ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
     ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
     const gridRows = 4;
     for (let r = 1; r <= gridRows; r++) {
       const gy = Math.round(priceTop + (priceH / (gridRows + 1)) * r) + 0.5;
       ctx.beginPath();
       ctx.moveTo(0, gy);
-      ctx.lineTo(w, gy);
+      ctx.lineTo(axisX, gy);
       ctx.stroke();
     }
+    // Volume pane mid guide
+    const volMidY = Math.round(volTop + volH * 0.5) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, volMidY);
+    ctx.lineTo(axisX, volMidY);
+    ctx.stroke();
+    ctx.restore();
 
-    // Subtle Center Watermark (like BINANCE watermark in reference image)
+    // Right price-axis separator (rgba(255,255,255,0.06))
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(axisX) + 0.5, 0);
+    ctx.lineTo(Math.round(axisX) + 0.5, h);
+    ctx.stroke();
+
+    // Subtle center watermark
     if (opts.etf) {
       ctx.save();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.032)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.026)';
       ctx.textAlign = 'center';
-      ctx.font = `800 ${isDetail ? '26px' : '21px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+      ctx.font = font(800, isDetail ? 26 : 21);
       ctx.fillText(`KB ETF · ${opts.etf.code}`, padLeft + plotW * 0.5, priceTop + priceH * 0.48);
-      ctx.font = `700 ${isDetail ? '14px' : '12px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+      ctx.font = font(700, isDetail ? 14 : 12);
       ctx.fillText(opts.etf.name, padLeft + plotW * 0.5, priceTop + priceH * 0.48 + (isDetail ? 22 : 18));
       ctx.restore();
     }
 
-    // 3. Date Row & Volume MA Header Strip (Exact layout of reference image)
+    // 3. Date row & volume readout strip
     const dateSplits = plotW < 260 ? 2 : (isDetail ? 3 : 2);
-    ctx.font = `${isDetail ? '500 11px' : '500 10.5px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
-    ctx.fillStyle = '#848e9c';
+    ctx.font = font(500, isDetail ? 11 : 10.5);
+    ctx.fillStyle = C_MUTED;
     ctx.textAlign = 'center';
 
     let lastDrawnX = -999;
@@ -1508,56 +1550,59 @@
       }
     }
 
-    // Thin divider between Date row and Volume Header row
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    // Hairline between date row and volume header
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, dateTop + 19.5);
     ctx.lineTo(w, dateTop + 19.5);
     ctx.stroke();
 
-    // Volume Header Row: "Vol: 284K   MA(10): 316K"
+    // Volume header: "Vol 284K   MA(10) 316K"
     const lastC = candles[candles.length - 1];
     const volTargetIdx = (isDetail && hoverIdx >= 0 && hoverIdx < candles.length) ? hoverIdx : candles.length - 1;
     const vc = candles[volTargetIdx] || lastC;
     const volPeriodNum = isDay ? 50 : 10;
-    ctx.font = `${isDetail ? '600 11px' : '600 10.5px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.font = font(600, isDetail ? 11 : 10.5);
     ctx.textAlign = 'left';
     let vx = padLeft;
     const vyText = dateTop + 33;
-    ctx.fillStyle = '#848e9c';
-    const vTxt1 = `Vol: ${fmtVolK(vc.volume)}   `;
+    ctx.fillStyle = C_MUTED;
+    ctx.fillText('Vol ', vx, vyText);
+    vx += ctx.measureText('Vol ').width;
+    ctx.fillStyle = C_TEXT;
+    const vTxt1 = `${fmtVolK(vc.volume)}    `;
     ctx.fillText(vTxt1, vx, vyText);
     vx += ctx.measureText(vTxt1).width;
-    ctx.fillStyle = '#f0b90b';
-    const vTxt2 = `MA(${volPeriodNum}): ${fmtVolK(vc.volMa || vc.volume)}`;
-    ctx.fillText(vTxt2, vx, vyText);
+    ctx.fillStyle = C_GOLD;
+    ctx.fillText(`MA(${volPeriodNum}) ${fmtVolK(vc.volMa || vc.volume)}`, vx, vyText);
 
-    // 4. Top-Left MA Readout ("MA(12): 41,250  MA(20): 42,100  MA(30): 43,800  MA(40): 44,920")
+    // 4. Top-left MA readout (가격축 침범 시 뒤쪽 항목 생략)
     const maPeriods = isDay ? ['21', '50', '150', '200'] : ['12', '20', '30', '40'];
-    const maColors = ['#f0b90b', '#e879f9', '#38bdf8', '#818cf8'];
+    const maColors = [C_GOLD, '#e879f9', '#38bdf8', '#818cf8'];
     const maKeys = ['ma1', 'ma2', 'ma3', 'ma4'];
-    ctx.font = `${isDetail ? '600 11px' : '600 10px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
+    ctx.font = font(600, isDetail ? 11 : 10);
     ctx.textAlign = 'left';
     let lx = padLeft;
     const ly = isDetail ? 15 : 14;
-    maPeriods.forEach((p, idx) => {
+    for (let idx = 0; idx < maPeriods.length; idx++) {
       const mVal = vc[maKeys[idx]];
-      const label = `MA(${p}): ${mVal ? fmtNum(mVal) : '-'}   `;
+      const label = `MA${maPeriods[idx]} ${mVal ? fmtNum(mVal) : '-'}`;
+      const lw = ctx.measureText(label).width;
+      if (lx + lw > axisX - 4) break;
       ctx.fillStyle = maColors[idx];
       ctx.fillText(label, lx, ly);
-      lx += ctx.measureText(label).width;
-    });
+      lx += lw + (isDetail ? 12 : 9);
+    }
 
-    // 5. Draw Candlesticks / OHLC Bars / Area & Volume Bars
+    // 5. Area / Candles / OHLC bars & volume
     if (style === 'area') {
       const firstClose = candles[0].close;
       const lastClose = candles[candles.length - 1].close;
-      const isUp = lastClose >= firstClose;
-      const mainColor = isUp ? upColor : dnColor;
+      const areaRgb = lastClose >= firstClose ? UP_RGB : DN_RGB;
       const grad = ctx.createLinearGradient(0, priceTop, 0, dateTop);
-      grad.addColorStop(0, isUp ? 'rgba(14, 203, 129, 0.28)' : 'rgba(246, 70, 93, 0.28)');
-      grad.addColorStop(1, 'rgba(6, 8, 10, 0.0)');
+      grad.addColorStop(0, `rgba(${areaRgb}, 0.24)`);
+      grad.addColorStop(1, 'rgba(6, 8, 10, 0)');
 
       ctx.beginPath();
       candles.forEach((c, i) => {
@@ -1566,8 +1611,9 @@
         if (i === 0) ctx.moveTo(cx, cy);
         else ctx.lineTo(cx, cy);
       });
-      ctx.strokeStyle = mainColor;
+      ctx.strokeStyle = `rgb(${areaRgb})`;
       ctx.lineWidth = 1.8;
+      ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.lineTo(padLeft + (candles.length - 1) * stepX + stepX * 0.5, dateTop);
       ctx.lineTo(padLeft + stepX * 0.5, dateTop);
@@ -1580,56 +1626,58 @@
     const barW = Math.max(2.0, Math.min(isLarge ? 11 : 7.5, stepX * 0.62));
     const tickW = Math.max(1.4, Math.min(isLarge ? 5 : 3.5, stepX * 0.42));
 
+    // Volume first (muted), then candles on top
     candles.forEach((c, i) => {
       const cx = Math.round(padLeft + i * stepX + stepX * 0.5) + 0.5;
-      const isUp = c.close >= c.open;
-      const cColor = isUp ? upColor : dnColor;
-
-      if (style === 'bar') {
-        ctx.strokeStyle = cColor;
-        ctx.lineWidth = stepX < 2.2 ? 1 : 1.3;
-        const yH = toY(c.high);
-        const yL = toY(c.low);
-        const yO = toY(c.open);
-        const yC = toY(c.close);
-        ctx.beginPath();
-        ctx.moveTo(cx, yH);
-        ctx.lineTo(cx, yL);
-        if (stepX >= 2.2) {
-          ctx.moveTo(cx - tickW, yO);
-          ctx.lineTo(cx, yO);
-          ctx.moveTo(cx, yC);
-          ctx.lineTo(cx + tickW, yC);
-        }
-        ctx.stroke();
-      } else if (style !== 'area') {
-        // Sleek Binance / TradingView Candlestick
-        ctx.strokeStyle = cColor;
-        ctx.lineWidth = stepX < 3 ? 1 : 1.25;
-        ctx.beginPath();
-        ctx.moveTo(cx, toY(c.high));
-        ctx.lineTo(cx, toY(c.low));
-        ctx.stroke();
-
-        const yO = toY(c.open);
-        const yC = toY(c.close);
-        const top = Math.min(yO, yC);
-        const bh = Math.max(1.8, Math.abs(yC - yO));
-        ctx.fillStyle = cColor;
-        ctx.fillRect(cx - barW / 2, top, barW, bh);
-      }
-
-      // Bottom Volume Bar
       const vy = toVolY(c.volume);
       const vh = Math.max(1.5, volTop + volH - vy);
-      ctx.fillStyle = isUp ? upVolColor : dnVolColor;
+      ctx.fillStyle = c.close >= c.open ? upVolColor : dnVolColor;
       ctx.fillRect(cx - barW / 2, vy, Math.max(1.2, barW), vh);
     });
 
-    // 6. Smooth Price Moving Average Curves
+    if (style !== 'area') {
+      candles.forEach((c, i) => {
+        const cx = Math.round(padLeft + i * stepX + stepX * 0.5) + 0.5;
+        const isUp = c.close >= c.open;
+        const cColor = isUp ? upColor : dnColor;
+        const yO = toY(c.open);
+        const yC = toY(c.close);
+
+        if (style === 'bar') {
+          ctx.strokeStyle = cColor;
+          ctx.lineWidth = stepX < 2.2 ? 1 : 1.3;
+          ctx.beginPath();
+          ctx.moveTo(cx, toY(c.high));
+          ctx.lineTo(cx, toY(c.low));
+          if (stepX >= 2.2) {
+            ctx.moveTo(cx - tickW, yO);
+            ctx.lineTo(cx, yO);
+            ctx.moveTo(cx, yC);
+            ctx.lineTo(cx + tickW, yC);
+          }
+          ctx.stroke();
+        } else {
+          // Wick slightly softer than the body → crisp silhouette
+          ctx.strokeStyle = `rgba(${isUp ? UP_RGB : DN_RGB}, 0.82)`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx, toY(c.high));
+          ctx.lineTo(cx, toY(c.low));
+          ctx.stroke();
+
+          const top = Math.min(yO, yC);
+          const bh = Math.max(1.6, Math.abs(yC - yO));
+          ctx.fillStyle = cColor;
+          ctx.fillRect(cx - barW / 2, top, barW, bh);
+        }
+      });
+    }
+
+    // 6. Price moving averages (slightly translucent so candles stay primary)
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.88;
     maKeys.forEach((key, idx) => {
       ctx.beginPath();
       let started = false;
@@ -1646,11 +1694,12 @@
         }
       });
       ctx.strokeStyle = maColors[idx];
-      ctx.lineWidth = idx === 2 ? 1.85 : 1.35;
+      ctx.lineWidth = idx === 2 ? 1.8 : 1.25;
       ctx.stroke();
     });
 
-    // 7. Volume Moving Average Curve (Gold #f0b90b like reference image)
+    // 7. Volume moving average (gold)
+    ctx.globalAlpha = 0.9;
     ctx.beginPath();
     candles.forEach((c, i) => {
       const vma = c.volMa || c.volume;
@@ -1659,113 +1708,112 @@
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = '#f0b90b';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = C_GOLD;
+    ctx.lineWidth = 1.25;
     ctx.stroke();
     ctx.restore();
 
-    // 8. High & Low Price Callout Leader Lines ("─── 87,395" and "62,006 ───" matching reference image!)
+    // 8. High / Low callouts — dot + short leader + label, clamped inside the plot
+    const drawExtremeCallout = (idx, price, isHigh) => {
+      const px = Math.round(padLeft + idx * stepX + stepX * 0.5);
+      const rawY = toY(price);
+      const py = Math.round(isHigh ? Math.max(priceTop + 10, rawY) : Math.min(dateTop - 8, rawY)) + 0.5;
+      const label = fmtNum(price);
+      ctx.font = font(600, isDetail ? 11.5 : 10.5);
+      const tw = ctx.measureText(label).width;
+      const lead = isDetail ? 16 : 12;
+      let dir = px > padLeft + plotW * 0.6 ? -1 : 1;
+      if (dir === 1 && px + lead + 4 + tw > axisX - 4) dir = -1;
+      if (dir === -1 && px - lead - 4 - tw < 2) dir = 1;
+
+      ctx.strokeStyle = 'rgba(132, 142, 156, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + dir * 3, py);
+      ctx.lineTo(px + dir * lead, py);
+      ctx.stroke();
+
+      ctx.fillStyle = C_TEXT;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(234, 236, 239, 0.92)';
+      ctx.textAlign = dir === 1 ? 'left' : 'right';
+      ctx.fillText(label, px + dir * (lead + 3), py + 3.8);
+    };
+    drawExtremeCallout(highIdx, maxHigh, true);
+    drawExtremeCallout(lowIdx, minLow, false);
+
+    // 9. Right price-axis labels (left-aligned inside the axis column)
     const curClose = lastC.close || 1;
-    ctx.font = `600 ${isDetail ? '11.5px' : '11px'} -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
-    ctx.strokeStyle = '#848e9c';
-    ctx.fillStyle = '#eaecef';
-    ctx.lineWidth = 1;
-
-    // Highest Leader Line
-    const hx = Math.round(padLeft + highIdx * stepX + stepX * 0.5);
-    const hy = Math.round(Math.max(priceTop + 10, toY(maxHigh))) + 0.5;
-    const highDir = hx > padLeft + plotW * 0.6 ? -1 : 1;
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    ctx.lineTo(hx + highDir * 18, hy);
-    ctx.stroke();
-    ctx.textAlign = highDir === 1 ? 'left' : 'right';
-    ctx.fillText(fmtNum(maxHigh), hx + highDir * 21, hy + 3.5);
-
-    // Lowest Leader Line
-    const lxPos = Math.round(padLeft + lowIdx * stepX + stepX * 0.5);
-    const lyPos = Math.round(Math.min(dateTop - 8, toY(minLow))) + 0.5;
-    const lowDir = lxPos > padLeft + plotW * 0.6 ? -1 : 1;
-    ctx.beginPath();
-    ctx.moveTo(lxPos, lyPos);
-    ctx.lineTo(lxPos + lowDir * 18, lyPos);
-    ctx.stroke();
-    ctx.textAlign = lowDir === 1 ? 'left' : 'right';
-    ctx.fillText(fmtNum(minLow), lxPos + lowDir * 21, lyPos + 3.5);
-
-    // 9. Floating Right Y-Axis Price Labels (Muted #848e9c, no border line)
-    ctx.fillStyle = '#848e9c';
-    ctx.font = `500 ${isDetail ? '11px' : '10.5px'} -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.textAlign = 'right';
-    const axisRightX = w - 8;
-    const lastX = padLeft + (candles.length - 1) * stepX + stepX * 0.5;
+    const prevClose = candles.length > 1 ? candles[candles.length - 2].close : curClose;
+    const lastIsUp = curClose >= prevClose;
+    const lastRgb = lastIsUp ? UP_RGB : DN_RGB;
     const lastY = Math.max(priceTop + 14, Math.min(dateTop - 14, toY(curClose)));
 
+    ctx.fillStyle = C_MUTED;
+    ctx.font = font(500, isDetail ? 11 : 10.5);
+    ctx.textAlign = 'left';
     for (let r = 1; r <= gridRows; r++) {
       const ratio = r / (gridRows + 1);
       const gy = priceTop + priceH * ratio;
       const pVal = Math.round(paddedMaxP - pRange * ratio);
       if (Math.abs(gy - lastY) > 18) {
-        ctx.fillText(fmtNum(pVal), axisRightX, gy + 3.5);
+        ctx.fillText(fmtNum(pVal), axisLabelX, gy + 3.8);
       }
     }
 
-    // Current Price Horizontal Dashed Line & Rounded Pill Badge on Right Axis (Exact match to "62,704.00" in reference image)
+    // Current price: full-width dotted line + rounded pill tag on the right axis
     ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(234, 236, 239, 0.55)';
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = `rgba(${lastRgb}, 0.55)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(lastX, Math.round(lastY) + 0.5);
-    ctx.lineTo(w - padRight + 4, Math.round(lastY) + 0.5);
+    ctx.moveTo(padLeft, Math.round(lastY) + 0.5);
+    ctx.lineTo(axisX, Math.round(lastY) + 0.5);
     ctx.stroke();
     ctx.restore();
 
-    const pillW = padRight - 6;
-    const pillH = isDetail ? 22 : 20;
-    const pillX = w - padRight + 3;
+    const pillW = padRight - 8;
+    const pillH = isDetail ? 20 : 18;
+    const pillX = axisX + 4;
     const pillY = Math.max(priceTop + 2, Math.min(dateTop - pillH - 2, lastY - pillH / 2));
-
-    ctx.fillStyle = '#131722';
-    ctx.strokeStyle = '#eaecef';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    if (ctx.roundRect) {
-      ctx.roundRect(pillX, pillY, pillW, pillH, 5);
-    } else {
-      ctx.rect(pillX, pillY, pillW, pillH);
-    }
+    ctx.fillStyle = `rgb(${lastRgb})`;
+    roundRectPath(pillX, pillY, pillW, pillH, pillH / 2);
     ctx.fill();
-    ctx.stroke();
-
     ctx.fillStyle = '#ffffff';
-    ctx.font = `700 ${isDetail ? '11px' : '10.5px'} -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.font = font(700, isDetail ? 11 : 10.5);
     ctx.textAlign = 'center';
     ctx.fillText(fmtNum(curClose), pillX + pillW / 2, pillY + pillH / 2 + 3.8);
 
-    // 10. Right Volume Axis Labels ("44.3K", "4.7K")
-    ctx.fillStyle = '#848e9c';
-    ctx.font = `500 ${isDetail ? '10.5px' : '10px'} -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.textAlign = 'right';
-    ctx.fillText(fmtVolK(maxVol), axisRightX, volTop + 12);
-    ctx.fillText(fmtVolK(minVol > 0 ? minVol : maxVol * 0.1), axisRightX, volTop + volH - 2);
+    // 10. Volume axis labels
+    ctx.fillStyle = C_MUTED;
+    ctx.font = font(500, isDetail ? 10.5 : 10);
+    ctx.textAlign = 'left';
+    ctx.fillText(fmtVolK(maxVol), axisLabelX, volTop + 12);
+    ctx.fillText(fmtVolK(minVol > 0 ? minVol : maxVol * 0.1), axisLabelX, volTop + volH - 2);
 
-    // 11. Interactive Crosshair & Readout for Detail Modal
+    // 11. Interactive crosshair & readout (detail modal) — 좌표 계산은 기존과 100% 동일
     if (isDetail) {
       const targetIdx = hoverIdx >= 0 && hoverIdx < candles.length ? hoverIdx : candles.length - 1;
       const hc = candles[targetIdx];
       const hPrev = targetIdx > 0 ? candles[targetIdx - 1] : hc;
-      const hChg = hPrev.close > 0 ? (((hc.close - hPrev.close) / hPrev.close) * 100).toFixed(2) : '0.00';
+      const hChgNum = hPrev.close > 0 ? ((hc.close - hPrev.close) / hPrev.close) * 100 : 0;
+      const hChgColor = hChgNum > 0 ? upColor : hChgNum < 0 ? dnColor : C_TEXT;
 
       const readoutEl = document.getElementById('hoverOhlcText');
       if (readoutEl && hc) {
+        const sep = '<span style="color:#4a525d;">&nbsp;│&nbsp;</span>';
+        const lbl = (t) => `<span style="color:${C_MUTED};">${t}</span>`;
         readoutEl.innerHTML = `
-          <b style="color:#eaecef;">${hc.date}</b> &nbsp;|&nbsp;
-          시가 <b>${fmtNum(hc.open)}</b> ·
-          고가 <b class="up-text">${fmtNum(hc.high)}</b> ·
-          저가 <b class="dn-text">${fmtNum(hc.low)}</b> ·
-          종가 <b style="color:#fff;">${fmtNum(hc.close)}원 (${hChg >= 0 ? '+' : ''}${hChg}%)</b> &nbsp;|&nbsp;
-          거래량 <b>${fmtNum(hc.volume)}</b>
+          <b style="color:${C_TEXT};">${hc.date}</b>${sep}
+          ${lbl('시')} <b style="color:${C_TEXT};">${fmtNum(hc.open)}</b>
+          ${lbl('고')} <b class="up-text">${fmtNum(hc.high)}</b>
+          ${lbl('저')} <b class="dn-text">${fmtNum(hc.low)}</b>
+          ${lbl('종')} <b style="color:${C_TEXT};">${fmtNum(hc.close)}</b>
+          <b style="color:${hChgColor};">${hChgNum >= 0 ? '+' : ''}${hChgNum.toFixed(2)}%</b>${sep}
+          ${lbl('거래량')} <b style="color:${C_TEXT};">${fmtNum(hc.volume)}</b>
         `;
       }
 
@@ -1774,7 +1822,7 @@
         const chY = toY(hc.close);
         ctx.save();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(234, 236, 239, 0.35)';
+        ctx.strokeStyle = 'rgba(234, 236, 239, 0.32)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(chX, priceTop);
@@ -1784,10 +1832,36 @@
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = '#f0b90b';
+        // Crosshair price tag on the axis
+        const tagH = 20;
+        const tagW = padRight - 8;
+        const tagY = Math.max(priceTop, Math.min(dateTop - tagH, chY - tagH / 2));
+        ctx.fillStyle = '#2b3139';
+        roundRectPath(axisX + 4, tagY, tagW, tagH, 4);
+        ctx.fill();
+        ctx.fillStyle = C_TEXT;
+        ctx.font = font(700, 11);
+        ctx.textAlign = 'center';
+        ctx.fillText(fmtNum(hc.close), axisX + 4 + tagW / 2, tagY + tagH / 2 + 3.8);
+
+        // Crosshair date tag in the date strip
+        ctx.font = font(600, 10.5);
+        const dLabel = hc.date || '';
+        const dW = ctx.measureText(dLabel).width + 14;
+        const dX = Math.max(padLeft, Math.min(axisX - dW - 2, chX - dW / 2));
+        ctx.fillStyle = '#2b3139';
+        roundRectPath(dX, dateTop + 2, dW, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = C_TEXT;
+        ctx.fillText(dLabel, dX + dW / 2, dateTop + 13.5);
+
+        ctx.fillStyle = C_GOLD;
         ctx.beginPath();
         ctx.arc(chX, chY, 3.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#06080a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
     }
   }
@@ -1996,21 +2070,21 @@
         : null
     );
     const assetLabel = etf.assetClass === 'SAFE'
-      ? '🟢 안전자산 (퇴직연금 100% 편입 가능)'
-      : '🟠 위험자산 (퇴직연금 최대 70% 한도)';
+      ? '안전자산 · 100% 편입 가능'
+      : '위험자산 · 최대 70% 한도';
 
     document.getElementById('modalBadges').innerHTML = `
       ${w ? `<span class="stage-badge stage-${w.stage}" style="font-size:11.5px; padding:3px 8px;">${w.stageBadge}</span>` : ''}
       <span class="mgr-badge mgr-${etf.manager}">${etf.manager}</span>
       <span class="asset-badge ${etf.assetClass}">${assetLabel}</span>
       <span class="mgr-badge mgr-OTHER">${etf.category}</span>
-      <span style="font-size:11.5px; color:#34d399; font-weight:700;">🟢 KRX/네이버 금융 실제 차트 &amp; 실시간 시세 연동</span>
+      <span class="live-source-tag"><i></i>KRX · 네이버 실시세</span>
     `;
 
     document.getElementById('modalEtfTitle').innerHTML = `
-      ${etf.name} <span style="font-size:16px; color:#94a3b8; font-weight:600;">(${etf.code})</span>
-      <span style="margin-left:12px; color:#fff;">${fmtNum(etf.price)}원</span>
-      <span class="etf-chg ${badgeChgClass(etf.changePct)}" style="font-size:15px; margin-left:6px;">${fmtPct(etf.changePct)}</span>
+      ${etf.name} <span style="font-size:15px; color:#848e9c; font-weight:500; margin-left:4px;">${etf.code}</span>
+      <span style="margin-left:12px; color:#eaecef; font-variant-numeric:tabular-nums;">${fmtNum(etf.price)}<small style="font-size:0.6em; color:#848e9c; font-weight:500; margin-left:2px;">원</small></span>
+      <span class="etf-chg ${badgeChgClass(etf.changePct)}" style="font-size:14px; margin-left:6px;">${fmtPct(etf.changePct)}</span>
     `;
     document.getElementById('modalEtfDesc').textContent = etf.desc || '';
     document.getElementById('modalCodeTip').textContent = etf.code;
@@ -2022,53 +2096,60 @@
     // Populate Stan Weinstein 4-Stage Precision Diagnosis Box
     const wBox = document.getElementById('modalWeinsteinBox');
     if (wBox && w) {
-      const rsColor = w.mansfieldRS >= 0 ? '#34d399' : '#f87171';
-      const distColor = w.distFromMa30Pct >= 0 ? '#fde047' : '#60a5fa';
+      const rsUp = w.mansfieldRS >= 0;
+      const rsColor = rsUp ? '#0ecb81' : '#f6465d';
+      const distColor = w.distFromMa30Pct >= 0 ? '#0ecb81' : '#f6465d';
+      const volHot = w.volSurgeRatio >= 140;
+      const rsBench = w.rsBenchmark || '';
+      const scoreColor = w.weinsteinScore >= 80 ? '#0ecb81' : w.weinsteinScore >= 60 ? '#f0b90b' : w.weinsteinScore >= 40 ? '#848e9c' : '#f6465d';
       wBox.innerHTML = `
-        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid #1e293b; padding-bottom:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(255,255,255,0.07); padding-bottom:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="stage-badge stage-${w.stage}" style="font-size:12px; padding:3px 9px;">${w.stageBadge}</span>
-            <strong style="font-size:14.5px; color:#f8fafc;">${w.stageNameFull}</strong>
+            <strong style="font-size:14.5px; color:#eaecef; font-weight:700;">${w.stageNameFull}</strong>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:12px; color:#94a3b8;">와인스타인 점수: <b style="color:#ffbc00; font-size:14px;">${w.weinsteinScore}점</b>/100</span>
-            <span style="background:#1e293b; border:1px solid #334155; color:#fde047; font-size:11.5px; font-weight:800; padding:3px 8px; border-radius:6px;">${w.actionSignal}</span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="font-size:12px; color:#848e9c;">와인스타인 점수 <b style="color:${scoreColor}; font-size:15px; font-weight:800; font-variant-numeric:tabular-nums;">${w.weinsteinScore}</b><span style="color:#4a525d;"> / 100</span></span>
+            <span class="w-action-chip">${w.actionSignal}</span>
           </div>
         </div>
 
         <div class="weinstein-check-grid">
           <div class="w-check-item">
-            <div class="w-lbl">① 30주(중기) 이평선 &amp; 기울기</div>
+            <div class="w-lbl">30주 이동평균선</div>
             <div class="w-val">
-              <span style="color:#ffbc00;">${fmtNum(w.ma30)}원</span>
-              <small style="color:${distColor}; margin-left:4px;">(${w.ma30SlopeLabel} · 이격 ${fmtPct(w.distFromMa30Pct, 1)})</small>
+              <span style="color:#eaecef;">${fmtNum(w.ma30)}원</span>
+              <small style="color:${distColor}; margin-left:4px; font-weight:600;">${fmtPct(w.distFromMa30Pct, 1)}</small>
+              <small style="color:#848e9c; margin-left:4px; font-weight:500;">${w.ma30SlopeLabel}</small>
             </div>
           </div>
           <div class="w-check-item">
-            <div class="w-lbl">② 돌파 저항선 / 손절 지지선</div>
+            <div class="w-lbl">저항선 / 손절선</div>
             <div class="w-val">
-              <span style="color:#34d399;">${fmtNum(w.resistancePrice)}</span> /
-              <span style="color:#fb7185;">${fmtNum(w.stopLossPrice)}원</span>
+              <span style="color:#0ecb81;">${fmtNum(w.resistancePrice)}</span>
+              <span style="color:#4a525d;"> / </span>
+              <span style="color:#f6465d;">${fmtNum(w.stopLossPrice)}원</span>
             </div>
           </div>
           <div class="w-check-item">
-            <div class="w-lbl">③ 맨스필드 상대강도 (RS)</div>
+            <div class="w-lbl">맨스필드 상대강도 (RS)${rsBench ? ` <span class="rs-bench">vs ${rsBench}</span>` : ''}</div>
             <div class="w-val" style="color:${rsColor};">
-              ${w.mansfieldRS >= 0 ? '+' : ''}${w.mansfieldRS}
-              <small style="color:#94a3b8; font-weight:600;">(${w.mansfieldRS >= 0 ? '시장 상회 강세 ✅' : '시장 하회 약세 ⚠️'})</small>
+              ${rsUp ? '+' : ''}${w.mansfieldRS}
+              <small style="color:#848e9c; font-weight:500; margin-left:4px;">${rsBench ? `${rsBench} 대비 ` : '시장 대비 '}${rsUp ? '강세' : '약세'}</small>
             </div>
           </div>
           <div class="w-check-item">
-            <div class="w-lbl">④ 돌파/최근 거래량 배수</div>
-            <div class="w-val" style="color:${w.volSurgeRatio >= 140 ? '#fde047' : '#cbd5e1'};">
-              평균 대비 ${w.volSurgeRatio}%
-              <small style="color:#94a3b8; font-weight:600;">(${w.volSurgeRatio >= 140 ? '수급 집중 🔥' : '보통'})</small>
+            <div class="w-lbl">거래량 (평균 대비)</div>
+            <div class="w-val" style="color:${volHot ? '#f0b90b' : '#eaecef'};">
+              ${w.volSurgeRatio}%
+              <small style="color:#848e9c; font-weight:500; margin-left:4px;">${volHot ? '수급 집중' : '평이'}</small>
             </div>
           </div>
         </div>
 
-        <div style="background:#090d16; border-left:3px solid #ffbc00; border-radius:6px; padding:8px 11px; font-size:12.5px; color:#e2e8f0; line-height:1.55;">
-          <b style="color:#ffbc00;">스탠 와인스타인 퇴직연금 실전 지침:</b> ${w.pensionAction}
+        <div class="w-guide-note">
+          <b>퇴직연금 실전 가이드</b>
+          <span>${w.pensionAction}</span>
         </div>
       `;
     }
@@ -2105,13 +2186,15 @@
         </div>
       </div>
       <div class="detail-stat-card">
-        <div class="d-lbl">연 배당률(분배율) / 총보수</div>
-        <div class="d-val" style="color:#fde047;">
-          연 ${fmtDiv(etf.divYield)} <small style="color:#94a3b8; font-weight:500;">(보수 ${fmtFee(etf.fee)})</small>
+        <div class="d-lbl">분배율 / 총보수 (연)</div>
+        <div class="d-val">
+          <span style="color:${hasNum(etf.divYield) ? '#f0b90b' : '#848e9c'};">${fmtDiv(etf.divYield)}</span>
+          <span style="color:#4a525d;"> / </span>
+          <span style="color:#eaecef;">${fmtFee(etf.fee)}</span>
         </div>
       </div>
       <div class="detail-stat-card">
-        <div class="d-lbl">20봉 최고가 / 최저가</div>
+        <div class="d-lbl">20봉 고가 / 저가</div>
         <div class="d-val">
           <span class="up-text">${fmtNum(high20)}</span> / <span class="dn-text">${fmtNum(low20)}</span>
         </div>
@@ -2126,9 +2209,12 @@
         </div>
       </div>
       <div class="detail-stat-card">
-        <div class="d-lbl">변동성 ATR(14) / RSI(14)</div>
+        <div class="d-lbl">ATR(14) / RSI(14)</div>
         <div class="d-val">
-          ${fmtNum(atr14)}원 / <span style="color:${rsi14 >= 70 ? '#f87171' : rsi14 <= 30 ? '#60a5fa' : '#34d399'};">RSI ${rsi14}</span>
+          <span style="color:#eaecef;">${fmtNum(atr14)}원</span>
+          <span style="color:#4a525d;"> / </span>
+          <span style="color:${rsi14 >= 70 ? '#f6465d' : rsi14 <= 30 ? '#38bdf8' : '#0ecb81'};">${rsi14}</span>
+          <small style="color:#848e9c; font-weight:500; font-size:11px; margin-left:2px;">${rsi14 >= 70 ? '과매수' : rsi14 <= 30 ? '과매도' : '중립'}</small>
         </div>
       </div>
     `;
