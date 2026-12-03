@@ -8,14 +8,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="KB연금ETF" />
-  <title>KB PENSION ETF PRO · 퇴직연금 284 정예 ETF 프로 차트 터미널</title>
+  <title>KB PENSION ETF PRO · 퇴직연금 정예 ETF 프로 차트 터미널</title>
   <link rel="manifest" href="/manifest-kb.json" />
   <link rel="icon" type="image/svg+xml" href="/kb-icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/kb-icon-192.png" />
   <link rel="apple-touch-icon" href="/kb-icon-192.png" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="/kb-etf.css?v=16" />
+  <link rel="stylesheet" href="/kb-etf.css?v=17" />
 </head>
 <body>
   <!-- 1. 상단 브랜드 헤더 -->
@@ -77,11 +77,11 @@
             <button type="button" data-tf="month">월봉</button>
           </div>
 
-          <div class="btn-group kb-years" id="periodYearsGroup" title="차트 조회 기간">
-            <button type="button" class="active" data-years="1">1Y</button>
-            <button type="button" data-years="2">2Y</button>
-            <button type="button" data-years="3">3Y</button>
-            <button type="button" data-years="4">ALL</button>
+          <div class="btn-group kb-years" id="periodYearsGroup" title="차트 조회 기간 (1년 ~ 3년 / 전체)">
+            <button type="button" class="active" data-years="1">1년</button>
+            <button type="button" data-years="2">2년</button>
+            <button type="button" data-years="3">3년</button>
+            <button type="button" data-years="4">전체</button>
           </div>
 
           <div class="btn-group kb-past-nav" id="gridPastNavGroup" title="과거 차트 시점 이동">
@@ -477,8 +477,8 @@
     </div>
   </div>
 
-  <script src="kb-etf-real-week.js?v=16"></script>
-  <script src="kb-etf-data.js?v=16"></script>
-  <script src="kb-etf.js?v=16"></script>
+  <script src="kb-etf-real-week.js?v=17"></script>
+  <script src="kb-etf-data.js?v=17"></script>
+  <script src="kb-etf.js?v=17"></script>
 </body>
 </html>

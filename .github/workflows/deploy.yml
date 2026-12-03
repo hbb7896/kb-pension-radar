@@ -1,4 +1,4 @@
-name: Daily Auto-Sync KRX ETF Closing Prices & Deploy (GitHub Pages + Firebase)
+name: Daily Auto-Sync KRX ETF Closing Prices & Deploy (GitHub Pages)
 
 on:
   schedule:
@@ -59,12 +59,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-      - name: Deploy to Firebase Hosting (when secret is configured)
-        if: secrets.FIREBASE_SERVICE_ACCOUNT != ''
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          channelId: live
-          projectId: studio-7527545089-f307c

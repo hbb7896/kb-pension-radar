@@ -1439,8 +1439,8 @@
     ctx.fillStyle = '#06080a';
     ctx.fillRect(0, 0, w, h);
 
-    const padLeft = isDetail ? 14 : 12;
-    const padRight = isDetail ? 78 : 68;
+    const padLeft = isDetail ? 14 : (w < 460 ? 8 : 12);
+    const padRight = isDetail ? 78 : (w < 460 ? 60 : 68);
     const headerH = isDetail ? 24 : 20;
     const dateStripH = isDetail ? 38 : 34; // Row 1: Date timestamps, Row 2: Vol & Volume MA readout
     const priceTop = headerH;
