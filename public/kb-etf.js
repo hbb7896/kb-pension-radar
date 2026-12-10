@@ -67,7 +67,7 @@
   const elBtnShowAll = document.getElementById('btnShowAllEtfs');
 
   const REMOTE_PAGES_BASE = 'https://hbb7896.github.io/kb-pension-radar';
-  let dailyCandlesSourceUrl = '/kb-etf-real-day.json';
+  let dailyCandlesSourceUrl = 'kb-etf-real-day.json';
 
   function ensureRealDailyCandlesLoaded(forceReload = false) {
     if (!forceReload && window.KB_REAL_CANDLES_DAY) return Promise.resolve(window.KB_REAL_CANDLES_DAY);
@@ -3045,7 +3045,11 @@
         }
       });
     }).catch(() => {});
-    navigator.serviceWorker.register('/sw-kb.js', { scope: '/kb-etf' }).catch(() => {});
+    const isGhPagesSubpath = location.pathname.startsWith('/kb-pension-radar');
+    navigator.serviceWorker.register(
+      isGhPagesSubpath ? '/kb-pension-radar/sw-kb.js' : '/sw-kb.js',
+      { scope: isGhPagesSubpath ? '/kb-pension-radar/' : '/kb-etf' }
+    ).catch(() => {});
   }
 
   // Close modals on backdrop click

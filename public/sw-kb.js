@@ -1,15 +1,15 @@
-const CACHE_NAME = 'kb-pension-etf-pwa-v17';
+const CACHE_NAME = 'kb-pension-etf-pwa-v18';
 const ASSETS_TO_CACHE = [
-  '/kb-etf',
-  '/kb-etf.html',
-  '/kb-etf.css',
-  '/kb-etf.js',
-  '/kb-etf-real-week.js',
-  '/kb-etf-data.js',
-  '/manifest-kb.json',
-  '/kb-icon-192.png',
-  '/kb-icon-512.png',
-  '/kb-icon.svg'
+  './',
+  './kb-etf.html',
+  './kb-etf.css',
+  './kb-etf.js',
+  './kb-etf-real-week.js',
+  './kb-etf-data.js',
+  './manifest-kb.json',
+  './kb-icon-192.png',
+  './kb-icon-512.png',
+  './kb-icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -43,6 +43,6 @@ self.addEventListener('fetch', (event) => {
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
         return res;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/kb-etf.html')))
+      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./kb-etf.html')))
   );
 });
